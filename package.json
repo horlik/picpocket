@@ -1,0 +1,13 @@
+{
+  "name": "picpocket",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @picpocket/web dev",
+    "build:web": "pnpm --filter @picpocket/web build",
+    "dev:api": "pnpm --filter @picpocket/api dev",
+    "deploy:api": "pnpm --filter @picpocket/api deploy",
+    "check": "pnpm -r check"
+  }
+}
