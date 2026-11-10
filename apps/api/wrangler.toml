@@ -1,0 +1,9 @@
+name = "picpocket-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-10"
+
+[observability]
+enabled = true
+
+# R2 and D1 bindings will be added after the resources are created
+# in the dedicated PicPocket Cloudflare account.
