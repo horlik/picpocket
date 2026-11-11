@@ -1,5 +1,29 @@
 export type PhotoRating = 0 | 1 | 2 | 3 | 4 | 5;
 
+export type ProcessingStatus = "uploaded" | "processing" | "ready" | "failed";
+
+export interface PhotoCategory {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  created_at: string;
+}
+
+export interface PhotoMetadata {
+  id: string;
+  filename: string;
+  title: string;
+  description: string;
+  rating: PhotoRating;
+  category_id: string | null;
+  tags: string[];
+  width: number | null;
+  height: number | null;
+  taken_at: string | null;
+  uploaded_at: string;
+  processing_status: ProcessingStatus;
+}
+
 export interface PhotoSidecar {
   schema_version: 1;
   id: string;
