@@ -40,7 +40,7 @@ const title = "PicPocket";
       .content-top { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 32px; }
       h2 { margin: 8px 0 0; font-size: clamp(30px, 5vw, 42px); letter-spacing: -.05em; }
       .toolbar { display: flex; gap: 10px; }
-      .search { width: min(260px, 35vw); }
+      .search { width: min(260px, 35vw); }\n      .sort-select { width: min(230px, 28vw); padding: 10px 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #ddd; }
       .library-nav { display: flex; flex-wrap: wrap; gap: 24px 36px; padding: 16px 0 4px; border-bottom: 1px solid #292929; }
       .library-nav-group { min-width: 0; }
       .library-nav-heading { margin-bottom: 9px; color: #888; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
@@ -148,7 +148,7 @@ const title = "PicPocket";
         .detail-sidebar { min-height: 0; border-left: 0; border-top: 1px solid #292929; padding: 20px 16px 32px; overflow: visible; }
       }
       footer { color: #555; font-size: 11px; margin-top: 52px; }
-      @media (max-width: 640px) { .collection-form { grid-template-columns: 1fr; } .collection-item { align-items: flex-start; flex-direction: column; } .category-form { flex-direction: column; } .category-form input { max-width: none; } .category-head { align-items: flex-start; } .category-item { align-items: flex-start; flex-direction: column; } header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; } .search { width: 100%; } .empty { min-height: 320px; } }
+      @media (max-width: 640px) { .collection-form { grid-template-columns: 1fr; } .collection-item { align-items: flex-start; flex-direction: column; } .category-form { flex-direction: column; } .category-form input { max-width: none; } .category-head { align-items: flex-start; } .category-item { align-items: flex-start; flex-direction: column; } header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; flex-wrap: wrap; } .search, .sort-select { width: 100%; } .empty { min-height: 320px; } }
     </style>
   </head>
   <body>
@@ -183,7 +183,16 @@ const title = "PicPocket";
             <h2>Fotók</h2>
           </div>
           <div class="toolbar">
-            <input class="search" id="search" type="search" placeholder="Keresés: fájlnév, EXIF, 2024-05-20, picked, colorred…" aria-label="Keresés a fotók között" autocomplete="off" />
+            <input class="search" id="search" type="search" placeholder="Keresés a fotók között…" aria-label="Keresés a fotók között" autocomplete="off" />
+            <select class="sort-select" id="gallery-sort" aria-label="Fotók rendezése">
+              <option value="taken_desc">Készítés dátuma · legújabb</option>
+              <option value="taken_asc">Készítés dátuma · legrégebbi</option>
+              <option value="uploaded_desc">Feltöltés · legújabb</option>
+              <option value="uploaded_asc">Feltöltés · legrégebbi</option>
+              <option value="title_asc">Cím · A–Z</option>
+              <option value="title_desc">Cím · Z–A</option>
+              <option value="rating_desc">Értékelés · legmagasabb</option>
+            </select>
             <input id="photo-files" type="file" accept="image/jpeg,.jpg,.jpeg" multiple hidden />
             <button class="button secondary" id="upload-button" type="button">Feltöltés</button>
           </div>
@@ -281,6 +290,7 @@ const title = "PicPocket";
       let activeCollectionId = "";
       let activeCategoryId = "";
       const searchInput = document.querySelector("#search");
+      const gallerySort = document.querySelector("#gallery-sort");
       let searchTimer = null;
       let activeSearch = "";
       const photoGrid = document.querySelector("#photo-grid");
@@ -408,6 +418,7 @@ const title = "PicPocket";
           if (searchTerm) params.set("q", searchTerm);
           if (activeCollectionId) params.set("collectionId", activeCollectionId);
           if (activeCategoryId) params.set("categoryId", activeCategoryId);
+          if (gallerySort.value) params.set("sort", gallerySort.value);
           const query = params.toString() ? "?" + params.toString() : "";
           const response = await fetch("/backend/api/gallery" + query, { credentials: "same-origin" });
           const data = await response.json();
@@ -531,6 +542,7 @@ const title = "PicPocket";
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => loadGallery(searchInput.value.trim()), 250);
       });
+      gallerySort.addEventListener("change", () => loadGallery());
 
       function renderCardRating(button, photo) {
         const value = Number(photo.rating) || 0;
