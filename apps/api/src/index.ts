@@ -255,9 +255,18 @@ app.post("/api/photos", async (c) => {
   try {
     await ensureInboxCollection(c.env.DB);
     const duplicate = await c.env.DB.prepare(
-      "SELECT id FROM photos WHERE user_id = 'owner' AND sha256 = ? AND deleted_at IS NULL"
-    ).bind(sha256).first<{ id: string }>();
-    if (duplicate) return c.json({ ok: false, error: "Ez a fotó már szerepel az archívumban.", duplicateId: duplicate.id }, 409);
+      "SELECT id, deleted_at FROM photos WHERE user_id = 'owner' AND sha256 = ?"
+    ).bind(sha256).first<{ id: string; deleted_at: string | null }>();
+    if (duplicate) {
+      return c.json({
+        ok: false,
+        error: duplicate.deleted_at
+          ? "Ez a fotó már szerepel a lomtárban. Állítsd vissza, vagy töröld véglegesen az újrafeltöltés előtt."
+          : "Ez a fotó már szerepel az archívumban.",
+        duplicateId: duplicate.id,
+        inTrash: Boolean(duplicate.deleted_at)
+      }, 409);
+    }
 
     const id = crypto.randomUUID();
     const objectKey = `original/owner/${id}.jpg`;
@@ -375,7 +384,7 @@ app.delete("/api/photos/:id/permanent", async (c) => {
 app.get("/api/photos/:id/thumbnail", async (c) => {
   try {
     const photo = await c.env.DB.prepare(
-      "SELECT COALESCE(thumbnail_object_key, object_key) AS object_key FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+      "SELECT COALESCE(thumbnail_object_key, object_key) AS object_key FROM photos WHERE id = ? AND user_id = 'owner'"
     ).bind(c.req.param("id")).first<{ object_key: string }>();
     if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
     const object = await c.env.BUCKET.get(photo.object_key);
@@ -549,9 +558,10 @@ app.get("/api/collections", async (c) => {
     await ensureInboxCollection(c.env.DB);
     const result = await c.env.DB.prepare(
       `SELECT c.id, c.title, c.description, c.parent_id, c.is_system,
-              c.created_at, c.updated_at, COUNT(cp.photo_id) AS photo_count
+              c.created_at, c.updated_at, COUNT(p.id) AS photo_count
        FROM collections c
        LEFT JOIN collection_photos cp ON cp.collection_id = c.id
+       LEFT JOIN photos p ON p.id = cp.photo_id AND p.deleted_at IS NULL
        WHERE c.user_id = 'owner'
        GROUP BY c.id
        ORDER BY c.is_system DESC, c.title COLLATE NOCASE ASC`
