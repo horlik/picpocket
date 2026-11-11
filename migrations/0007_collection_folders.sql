@@ -13,3 +13,6 @@ CREATE INDEX IF NOT EXISTS idx_collections_user_folder
 
 -- Remove the old collection tree; all collections now live at the same level.
 UPDATE collections SET parent_id = NULL WHERE parent_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_collection_folders_user_title_nocase
+  ON collection_folders(user_id, title COLLATE NOCASE);
