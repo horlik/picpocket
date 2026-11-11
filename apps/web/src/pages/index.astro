@@ -50,7 +50,7 @@ const title = "PicPocket";
       .library-filter.active { border-color: #aaa; color: #fff; background: #292929; }
       .empty { min-height: 380px; border: 1px dashed #393939; border-radius: 16px; display: grid; place-items: center; text-align: center; padding: 36px 20px; }
       .empty-inner { max-width: 440px; }
-      :global(.photo-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 22px; align-items: stretch; }
+      .gallery-more-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 0 12px; color: #888; font-size: 12px; }\n      :global(.photo-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 22px; align-items: stretch; }
       :global(.photo-card) { min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #292929; border-radius: 7px; background: #191919; }
       :global(.photo-card-head) { display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; color: #aaa; font-size: 11px; }
       :global(.photo-card-head span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -215,6 +215,7 @@ const title = "PicPocket";
           </div>
         </section>
         <div class="photo-grid" id="photo-grid"></div>
+        <div class="gallery-more-wrap" id="gallery-more-wrap" hidden><span class="muted" id="gallery-progress"></span><button class="button secondary" id="gallery-more" type="button">További fotók betöltése</button></div>
         <section class="photo-detail" id="photo-detail" role="dialog" aria-modal="true" aria-label="Fotó részletei" hidden>
           <div class="detail-stage">
             <div class="detail-toolbar"><span class="muted" id="detail-position"></span><button class="button secondary" id="detail-close" type="button">Bezárás ✕</button></div>
@@ -294,6 +295,9 @@ const title = "PicPocket";
       let searchTimer = null;
       let activeSearch = "";
       const photoGrid = document.querySelector("#photo-grid");
+      const galleryMoreWrap = document.querySelector("#gallery-more-wrap");
+      const galleryProgress = document.querySelector("#gallery-progress");
+      const galleryMore = document.querySelector("#gallery-more");
       const trashGrid = document.querySelector("#trash-grid");
       const trashStatus = document.querySelector("#trash-status");
       const trashRefresh = document.querySelector("#trash-refresh");
@@ -328,6 +332,10 @@ const title = "PicPocket";
       const exifPanel = document.querySelector("#exif-panel");
       const exifGrid = document.querySelector("#exif-grid");
       let galleryPhotos = [];
+      let galleryOffset = 0;
+      let galleryHasMore = false;
+      let galleryLoading = false;
+      let galleryRequestId = 0;
       let currentPhotoIndex = -1;
       const categoryForm = document.querySelector("#category-form");
       const categoryName = document.querySelector("#category-name");
@@ -418,14 +426,14 @@ const title = "PicPocket";
           if (searchTerm) params.set("q", searchTerm);
           if (activeCollectionId) params.set("collectionId", activeCollectionId);
           if (activeCategoryId) params.set("categoryId", activeCategoryId);
-          if (gallerySort.value) params.set("sort", gallerySort.value);
+          if (gallerySort.value) params.set("sort", gallerySort.value);\n          params.set("offset", String(append ? galleryOffset : 0));
           const query = params.toString() ? "?" + params.toString() : "";
           const response = await fetch("/backend/api/gallery" + query, { credentials: "same-origin" });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
           galleryPhotos = data.photos;
           photoGrid.replaceChildren();
-          emptyState.hidden = data.photos.length > 0;
+          emptyState.hidden = (data.total ?? data.photos.length) > 0;
           for (const photo of data.photos) {
             const card = document.createElement("article");
             card.className = "photo-card";
@@ -530,8 +538,8 @@ const title = "PicPocket";
             card.dataset.photoId = photo.id;
             photoGrid.append(card);
           }
-          galleryStatus.textContent = data.photos.length
-            ? data.photos.length + (searchTerm ? " találat." : " fotó az archívumban.")
+          galleryStatus.textContent = data.total
+            ? data.total + (searchTerm ? " találat." : " fotó az archívumban.") + " " + galleryOffset + " betöltve."
             : (searchTerm ? "Nincs találat." : "0 fotó · A galéria üres.");
         } catch {
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
@@ -542,7 +550,7 @@ const title = "PicPocket";
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => loadGallery(searchInput.value.trim()), 250);
       });
-      gallerySort.addEventListener("change", () => loadGallery());
+      gallerySort.addEventListener("change", () => loadGallery());\n      galleryMore.addEventListener("click", () => loadGallery(activeSearch, true));\n      if ("IntersectionObserver" in window) {\n        const galleryObserver = new IntersectionObserver((entries) => {\n          if (entries.some((entry) => entry.isIntersecting) && galleryHasMore && !galleryLoading) loadGallery(activeSearch, true);\n        }, { rootMargin: "500px 0px" });\n        galleryObserver.observe(galleryMoreWrap);\n      }
 
       function renderCardRating(button, photo) {
         const value = Number(photo.rating) || 0;
