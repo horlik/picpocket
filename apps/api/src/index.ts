@@ -840,15 +840,6 @@ async function ensureInboxCollection(db: D1Database): Promise<void> {
   ).run();
 }
 
-// Flat collections with optional one-level folders.
-async function ensureInboxCollection(db: D1Database): Promise<void> {
-  await ensureOwner(db);
-  await db.prepare(
-    `INSERT OR IGNORE INTO collections (id, user_id, title, description, is_system)
-     VALUES ('inbox', 'owner', 'Beérkezett', 'Automatikus gyűjtőhely az új fotóknak.', 1)`
-  ).run();
-}
-
 app.get("/api/collection-folders", async (c) => {
   try {
     const result = await c.env.DB.prepare(
