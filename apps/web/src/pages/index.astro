@@ -43,16 +43,16 @@ const title = "PicPocket";
       .search { width: min(260px, 35vw); }
       .empty { min-height: 380px; border: 1px dashed #393939; border-radius: 16px; display: grid; place-items: center; text-align: center; padding: 36px 20px; }
       .empty-inner { max-width: 440px; }
-      :global(.photo-grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 22px; align-items: start; }
-      :global(.photo-card) { min-width: 0; overflow: hidden; border: 1px solid #292929; border-radius: 5px; background: #191919; }
+      :global(.photo-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 22px; align-items: stretch; }
+      :global(.photo-card) { min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #292929; border-radius: 7px; background: #191919; }
       :global(.photo-card-head) { display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; color: #aaa; font-size: 11px; }
       :global(.photo-card-head span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       :global(.photo-card-head span:last-child) { flex: 0 0 auto; color: #ddd; font-weight: 650; }
-      :global(.photo-image-stage) { height: 270px; display: grid; place-items: center; padding: 8px; background: #151515; }
+      :global(.photo-image-stage) { height: 260px; flex: 0 0 260px; display: grid; place-items: center; padding: 8px; background: #151515; }
       :global(.photo-card img) { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }
-      :global(.photo-card-foot) { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 3px 8px; }
+      :global(.photo-card .photo-card-foot) { display: flex; align-items: center; justify-content: space-between; min-height: 38px; margin-top: auto; padding: 3px 8px; background: #191919; }
       :global(.photo-card-rating) { color: #e3bd58; font-size: 15px; letter-spacing: 1px; white-space: nowrap; }
-      :global(.photo-card-title) { padding: 6px 9px 0; color: #aaa; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      :global(.photo-card .photo-card-title) { display: flex; align-items: center; min-height: 34px; padding: 0 10px; color: #bbb; font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #191919; }
       :global(.photo-card-actions) { display: flex; justify-content: flex-end; padding: 0; }
       @media (max-width: 640px) {
         :global(.photo-grid) { display: block; columns: 2; column-gap: 10px; }
