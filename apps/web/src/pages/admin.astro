@@ -53,7 +53,7 @@ const title = "PicPocket – Adminisztráció";
       .count { color: #888; font-size: 12px; white-space: nowrap; padding-top: 3px; }
       .collection-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, .65fr) auto; gap: 9px; margin: 0 0 14px; }
       .collection-list, .category-list { display: grid; gap: 7px; }
-      .collection-item, .category-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 11px 12px; background: #1b1b1b; border: 1px solid #292929; border-radius: 8px; }
+      .collection-item, .category-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 11px 12px; background: transparent; border: 1px solid transparent; border-radius: 8px; }
       .collection-item.system { border-color: #4a4a4a; }
       .collection-item > div:first-child, .category-item > span:first-child { min-width: 0; overflow-wrap: anywhere; }
       .collection-meta { display: block; color: #888; font-size: 11px; margin: 4px 0 0; }
@@ -327,7 +327,7 @@ const title = "PicPocket – Adminisztráció";
         collectionList.replaceChildren(); collectionCount.textContent = collections.length + " kollekció";
         collectionFolder.replaceChildren(); const noFolder = document.createElement("option"); noFolder.value = ""; noFolder.textContent = "Nincs mappa"; collectionFolder.append(noFolder);
         for (const folder of collectionFolders) { const option = document.createElement("option"); option.value = folder.id; option.textContent = folder.title; collectionFolder.append(option); }
-        for (const collection of collections) {
+        for (const collection of [...collections].sort((a, b) => a.title.localeCompare(b.title, "hu", { sensitivity: "base" }))) {
           const item = document.createElement("div"); item.className = "collection-item" + (collection.is_system ? " system" : "");
           const info = document.createElement("div"); const name = document.createElement("strong"); name.textContent = collection.title + (collection.folder_title ? " · " + collection.folder_title : "");
           const meta = document.createElement("span"); meta.className = "collection-meta"; meta.textContent = collection.is_system ? "Rendszerkollekció" : (collection.photo_count || 0) + " fotó";
