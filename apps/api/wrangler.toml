@@ -11,4 +11,6 @@ database_name = "picpocket-db"
 database_id = "f60575ec-593d-4909-a2cd-4d87c7878055"
 migrations_dir = "../../migrations"
 
-# R2 is intentionally not configured yet; this is the card-free setup.
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "picpocket-photos"
