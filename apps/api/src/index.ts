@@ -1014,6 +1014,15 @@ app.delete("/api/collections/:id/photos/:photoId", async (c) => {
     await c.env.DB.prepare(
       "DELETE FROM collection_photos WHERE collection_id = ? AND photo_id = ?"
     ).bind(collectionId, photoId).run();
+
+    const remaining = await c.env.DB.prepare(
+      "SELECT collection_id FROM collection_photos WHERE photo_id = ? LIMIT 1"
+    ).bind(photoId).first();
+    if (!remaining) {
+      await c.env.DB.prepare(
+        "INSERT OR IGNORE INTO collection_photos (collection_id, photo_id) VALUES ('inbox', ?)"
+      ).bind(photoId).run();
+    }
     return c.json({ ok: true });
   } catch {
     return c.json({ ok: false, error: "A fotó eltávolítása nem sikerült." }, 503);
