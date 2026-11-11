@@ -588,7 +588,7 @@ app.get("/api/photos/:id", async (c) => {
 });
 
 app.patch("/api/photos/:id", async (c) => {
-  let body: { title?: unknown; description?: unknown; rating?: unknown; tags?: unknown };
+  let body: { title?: unknown; description?: unknown; rating?: unknown; tags?: unknown; flagStatus?: unknown; colorLabel?: unknown };
   try { body = await c.req.json(); }
   catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
 
@@ -598,7 +598,9 @@ app.patch("/api/photos/:id", async (c) => {
   if (title.length > 200 || description.length > 5000 ||
       typeof rating !== "number" || !Number.isInteger(rating) || rating < 0 || rating > 5 ||
       !Array.isArray(body.tags) || body.tags.length > 30 ||
-      body.tags.some((tag) => typeof tag !== "string" || !tag.trim() || tag.trim().length > 40)) {
+      body.tags.some((tag) => typeof tag !== "string" || !tag.trim() || tag.trim().length > 40) ||
+      !["none", "picked", "rejected"].includes(String(body.flagStatus)) ||
+      !["none", "red", "yellow", "green", "blue", "purple"].includes(String(body.colorLabel))) {
     return c.json({ ok: false, error: "Ellenőrizd a címet, leírást, értékelést és címkéket." }, 400);
   }
 
@@ -610,8 +612,8 @@ app.patch("/api/photos/:id", async (c) => {
     if (!exists) return c.json({ ok: false, error: "A fotó nem található." }, 404);
 
     await c.env.DB.prepare(
-      "UPDATE photos SET title = ?, description = ?, rating = ? WHERE id = ? AND user_id = 'owner'"
-    ).bind(title, description, rating, photoId).run();
+      "UPDATE photos SET title = ?, description = ?, rating = ?, flag_status = ?, color_label = ? WHERE id = ? AND user_id = 'owner'"
+    ).bind(title, description, rating, body.flagStatus, body.colorLabel, photoId).run();
 
     await c.env.DB.prepare("DELETE FROM photo_tags WHERE photo_id = ? AND source = 'user'").bind(photoId).run();
     const uniqueTags = [...new Set((body.tags as string[]).map((tag) => tag.trim()).filter(Boolean))];
