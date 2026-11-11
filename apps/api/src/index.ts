@@ -512,6 +512,9 @@ app.get("/api/gallery", async (c) => {
       rating_desc: "COALESCE(p.rating, 0) DESC, COALESCE(p.taken_at, p.uploaded_at) DESC"
     };
     const orderBy = sortOrders[requestedSort] ?? sortOrders.taken_desc;
+    const requestedOffset = Number.parseInt(c.req.query("offset") ?? "0", 10);
+    const offset = Number.isSafeInteger(requestedOffset) && requestedOffset > 0 ? Math.min(requestedOffset, 1000000) : 0;
+    const pageSize = 200;
     if (collectionId) {
       conditions.push("EXISTS (SELECT 1 FROM collection_photos cp_filter WHERE cp_filter.photo_id = p.id AND cp_filter.collection_id = ?)");
       bindings.push(collectionId);
@@ -558,14 +561,17 @@ app.get("/api/gallery", async (c) => {
       )`);
       bindings.push(...Array(13).fill(pattern));
     }
+    const countSql = `SELECT COUNT(*) AS total FROM photos p WHERE ${conditions.join(" AND ")}`;
+    const countResult = await c.env.DB.prepare(countSql).bind(...bindings).first<{ total: number }>();
+    const total = Number(countResult?.total ?? 0);
     const sql = `SELECT p.id, p.original_filename AS filename, p.title, p.description, p.rating,
                         p.width, p.height, p.taken_at, p.uploaded_at, p.processing_status,
                         p.camera_make, p.camera_model, p.lens_model, p.focal_length,
                         p.aperture, p.shutter_speed, p.iso, p.flag_status, p.color_label
                  FROM photos p WHERE ${conditions.join(" AND ")}
-                 ORDER BY ${orderBy}, p.id ASC LIMIT 200`;
+                 ORDER BY ${orderBy}, p.id ASC LIMIT ${pageSize} OFFSET ${offset}`;
     const result = await c.env.DB.prepare(sql).bind(...bindings).all();
-    return c.json({ ok: true, photos: result.results ?? [], limit: 200, query: rawSearch, sort: requestedSort in sortOrders ? requestedSort : "taken_desc", storageReady: true });
+    return c.json({ ok: true, photos: result.results ?? [], limit: pageSize, offset, total, hasMore: offset + (result.results?.length ?? 0) < total, query: rawSearch, sort: requestedSort in sortOrders ? requestedSort : "taken_desc", storageReady: true });
   } catch {
     return c.json({ ok: false, error: "A galéria keresése nem sikerült." }, 503);
   }
