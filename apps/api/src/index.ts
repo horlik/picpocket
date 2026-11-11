@@ -568,7 +568,7 @@ app.get("/api/photos/:id", async (c) => {
       `SELECT id, object_key, original_filename AS filename, title, description, rating,
               width, height, taken_at, uploaded_at, exif_json,
               camera_make, camera_model, lens_model, focal_length, aperture, shutter_speed, iso,
-              flag_status, color_label
+              flag_status, color_label, category_id
        FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL`
     ).bind(c.req.param("id")).first<{
       id: string; object_key: string; exif_json: string | null;
@@ -607,7 +607,13 @@ app.get("/api/photos/:id", async (c) => {
        JOIN tags t ON t.id = pt.tag_id
        WHERE pt.photo_id = ? ORDER BY t.name COLLATE NOCASE ASC`
     ).bind(c.req.param("id")).all();
-    return c.json({ ok: true, photo, tags: tags.results ?? [] });
+    const collections = await c.env.DB.prepare(
+      `SELECT c.id, c.title FROM collection_photos cp
+       JOIN collections c ON c.id = cp.collection_id
+       WHERE cp.photo_id = ? AND c.user_id = 'owner'
+       ORDER BY c.title COLLATE NOCASE ASC`
+    ).bind(c.req.param("id")).all();
+    return c.json({ ok: true, photo, tags: tags.results ?? [], collections: collections.results ?? [] });
   } catch {
     return c.json({ ok: false, error: "A fotó adatai nem tölthetők be." }, 503);
   }
@@ -664,6 +670,31 @@ app.patch("/api/photos/:id", async (c) => {
 });
 
 // Update only the star rating; this is saved immediately from the gallery detail view.
+app.patch("/api/photos/:id/category", async (c) => {
+  let body: { categoryId?: unknown };
+  try { body = await c.req.json(); }
+  catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
+  const categoryId = body.categoryId;
+  if (categoryId !== null && typeof categoryId !== "string") {
+    return c.json({ ok: false, error: "Érvénytelen kategória." }, 400);
+  }
+  try {
+    if (categoryId) {
+      const category = await c.env.DB.prepare(
+        "SELECT id FROM categories WHERE id = ? AND user_id = 'owner'"
+      ).bind(categoryId).first();
+      if (!category) return c.json({ ok: false, error: "A kategória nem található." }, 404);
+    }
+    const result = await c.env.DB.prepare(
+      "UPDATE photos SET category_id = ? WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(categoryId, c.req.param("id")).run();
+    if (!result.meta.changes) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A kategória mentése nem sikerült." }, 503);
+  }
+});
+
 app.patch("/api/photos/:id/rating", async (c) => {
   let body: { rating?: unknown };
   try { body = await c.req.json(); }
