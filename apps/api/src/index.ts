@@ -31,7 +31,7 @@ type ParsedExif = {
 function exifDate(value: unknown): string | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 19);
   if (typeof value !== "string") return null;
-  const match = value.match(/^(\\d{4}):(\\d{2}):(\\d{2})[ T](\\d{2}:\\d{2}:\\d{2})/);
+  const match = value.match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}:\d{2}:\d{2})/);
   if (match) return `${match[1]}-${match[2]}-${match[3]}T${match[4]}`;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 19);
@@ -492,9 +492,9 @@ app.get("/api/gallery", async (c) => {
     const ratingTerms = allTerms.filter((term) => /^star[0-5]$/i.test(term));
     const flagTerms = allTerms.filter((term) => /^(picked|rejected|unflagged)$/i.test(term));
     const colorTerms = allTerms.filter((term) => /^color(red|yellow|green|blue|purple|none)$/i.test(term));
-    const dateTerms = allTerms.filter((term) => /^(?:date:)?\\d{4}-\\d{2}-\\d{2}$/i.test(term));
-    const monthTerms = allTerms.filter((term) => /^month:\\d{4}-\\d{2}$/i.test(term));
-    const yearTerms = allTerms.filter((term) => /^year:\\d{4}$/i.test(term));
+    const dateTerms = allTerms.filter((term) => /^(?:date:)?\d{4}-\d{2}-\d{2}$/i.test(term));
+    const monthTerms = allTerms.filter((term) => /^month:\d{4}-\d{2}$/i.test(term));
+    const yearTerms = allTerms.filter((term) => /^year:\d{4}$/i.test(term));
     const specialTerms = new Set([...ratingTerms, ...flagTerms, ...colorTerms, ...dateTerms, ...monthTerms, ...yearTerms]);
     const terms = allTerms.filter((term) => !specialTerms.has(term));
     const conditions = ["p.user_id = 'owner'", "p.deleted_at IS NULL"];
