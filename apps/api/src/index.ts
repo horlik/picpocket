@@ -270,7 +270,7 @@ app.post("/api/photos", async (c) => {
 
     const id = crypto.randomUUID();
     const objectKey = `original/owner/${id}.jpg`;
-    const safeFilename = file.name.replace(/[\\/\\0-\\x1f\\x7f]/g, "_").slice(0, 240) || "photo.jpg";
+    const safeFilename = file.name.replace(/[\\/\0-\x1f\x7f]/g, "_").slice(0, 240) || "photo.jpg";
 
     await c.env.BUCKET.put(objectKey, bytes, {
       httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=0, no-store" },
