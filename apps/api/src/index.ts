@@ -623,6 +623,26 @@ app.patch("/api/photos/:id", async (c) => {
   }
 });
 
+// Update only the star rating; this is saved immediately from the gallery detail view.
+app.patch("/api/photos/:id/rating", async (c) => {
+  let body: { rating?: unknown };
+  try { body = await c.req.json(); }
+  catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
+  const rating = body.rating;
+  if (typeof rating !== "number" || !Number.isInteger(rating) || rating < 0 || rating > 5) {
+    return c.json({ ok: false, error: "Az értékelés 0 és 5 közötti egész szám lehet." }, 400);
+  }
+  try {
+    const result = await c.env.DB.prepare(
+      "UPDATE photos SET rating = ? WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(rating, c.req.param("id")).run();
+    if (!result.meta.changes) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "Az értékelés mentése nem sikerült." }, 503);
+  }
+});
+
 // Category management. The current authentication model has one fixed owner account.
 app.get("/api/categories", async (c) => {
   try {
