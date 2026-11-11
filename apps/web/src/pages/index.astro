@@ -418,21 +418,31 @@ const title = "PicPocket";
         loadGallery(searchInput.value.trim());
       });
 
-      async function loadGallery(searchTerm = activeSearch) {
+      async function loadGallery(searchTerm = activeSearch, append = false) {
+        if (galleryLoading) return;
+        if (!append) { galleryOffset = 0; galleryPhotos = []; }
+        if (append && !galleryHasMore) return;
+        galleryLoading = true;
         activeSearch = searchTerm;
-        galleryStatus.textContent = searchTerm ? "Keresés…" : "Galéria betöltése…";
+        galleryMore.disabled = true;
+        galleryStatus.textContent = append ? "További fotók betöltése…" : (searchTerm ? "Keresés…" : "Galéria betöltése…");
         try {
           const params = new URLSearchParams();
           if (searchTerm) params.set("q", searchTerm);
           if (activeCollectionId) params.set("collectionId", activeCollectionId);
           if (activeCategoryId) params.set("categoryId", activeCategoryId);
-          if (gallerySort.value) params.set("sort", gallerySort.value);\n          params.set("offset", String(append ? galleryOffset : 0));
+          if (gallerySort.value) params.set("sort", gallerySort.value);
+          params.set("offset", String(append ? galleryOffset : 0));
           const query = params.toString() ? "?" + params.toString() : "";
           const response = await fetch("/backend/api/gallery" + query, { credentials: "same-origin" });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
-          galleryPhotos = data.photos;
-          photoGrid.replaceChildren();
+          galleryPhotos = append ? galleryPhotos.concat(data.photos) : data.photos;
+          if (!append) photoGrid.replaceChildren();
+          galleryOffset = galleryPhotos.length;
+          galleryHasMore = data.hasMore === true;
+          galleryMoreWrap.hidden = !galleryHasMore;
+          galleryProgress.textContent = data.total ? galleryOffset + " / " + data.total + " fotó betöltve" : "";
           emptyState.hidden = (data.total ?? data.photos.length) > 0;
           for (const photo of data.photos) {
             const card = document.createElement("article");
@@ -539,10 +549,13 @@ const title = "PicPocket";
             photoGrid.append(card);
           }
           galleryStatus.textContent = data.total
-            ? data.total + (searchTerm ? " találat." : " fotó az archívumban.") + " " + galleryOffset + " betöltve."
+            ? data.total + (searchTerm ? " találat." : " fotó az archívumban.")
             : (searchTerm ? "Nincs találat." : "0 fotó · A galéria üres.");
         } catch {
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
+        } finally {
+          galleryLoading = false;
+          galleryMore.disabled = false;
         }
       }
 
