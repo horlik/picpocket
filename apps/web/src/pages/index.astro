@@ -43,11 +43,23 @@ const title = "PicPocket";
       .search { width: min(260px, 35vw); }
       .empty { min-height: 380px; border: 1px dashed #393939; border-radius: 16px; display: grid; place-items: center; text-align: center; padding: 36px 20px; }
       .empty-inner { max-width: 440px; }
-      :global(.photo-grid) { display: flex; flex-direction: column; gap: 14px; margin-top: 22px; }
-      :global(.photo-row) { display: flex; align-items: flex-start; gap: 14px; width: 100%; }
-      :global(.photo-card) { min-width: 0; flex: 0 0 auto; overflow: hidden; border: 1px solid #292929; border-radius: 10px; background: #191919; }
-      :global(.photo-card img) { display: block; width: 100%; object-fit: contain; background: #222; cursor: zoom-in; }
-      :global(.photo-card div) { padding: 10px 12px; color: #aaa; font-size: 12px; overflow-wrap: anywhere; }
+      :global(.photo-grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 22px; align-items: start; }
+      :global(.photo-card) { min-width: 0; overflow: hidden; border: 1px solid #292929; border-radius: 5px; background: #191919; }
+      :global(.photo-card-head) { display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; color: #aaa; font-size: 11px; }
+      :global(.photo-card-head span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      :global(.photo-card-head span:last-child) { flex: 0 0 auto; color: #ddd; font-weight: 650; }
+      :global(.photo-image-stage) { height: 270px; display: grid; place-items: center; padding: 8px; background: #151515; }
+      :global(.photo-card img) { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }
+      :global(.photo-card-foot) { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 3px 8px; }
+      :global(.photo-card-rating) { color: #e3bd58; font-size: 15px; letter-spacing: 1px; white-space: nowrap; }
+      :global(.photo-card-title) { padding: 6px 9px 0; color: #aaa; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      :global(.photo-card-actions) { display: flex; justify-content: flex-end; padding: 0; }
+      @media (max-width: 640px) {
+        :global(.photo-grid) { display: block; columns: 2; column-gap: 10px; }
+        :global(.photo-card) { display: inline-block; width: 100%; margin: 0 0 10px; break-inside: avoid; }
+        :global(.photo-image-stage) { height: auto; padding: 0; }
+        :global(.photo-card img) { width: 100%; max-height: none; height: auto; }
+      }
       .empty-mark { width: 54px; height: 54px; margin: 0 auto 22px; border: 1px solid #444; border-radius: 15px; display: grid; place-items: center; color: #999; font-size: 24px; }
       .empty h3 { margin: 0 0 10px; font-size: 20px; }
       .empty p { margin: 0; font-size: 14px; }
@@ -266,10 +278,28 @@ const title = "PicPocket";
             image.alt = photo.title || photo.filename || "Fotó";
             image.src = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/thumbnail";
             image.addEventListener("click", () => openPhoto(photo.id));
+            const head = document.createElement("div");
+            head.className = "photo-card-head";
+            const filename = document.createElement("span");
+            filename.textContent = photo.filename || "Névtelen fájl";
+            filename.title = filename.textContent;
+            const type = document.createElement("span");
+            type.textContent = "JPG";
+            head.append(filename, type);
+            const stage = document.createElement("div");
+            stage.className = "photo-image-stage";
+            stage.append(image);
             const caption = document.createElement("div");
-            caption.textContent = photo.title || photo.filename || "Névtelen fotó";
+            caption.className = "photo-card-title";
+            caption.textContent = photo.title || "";
+            caption.title = caption.textContent;
             const actions = document.createElement("div");
-            actions.className = "photo-card-actions";
+            actions.className = "photo-card-foot";
+            const rating = document.createElement("span");
+            rating.className = "photo-card-rating";
+            rating.textContent = Number(photo.rating) > 0 ? "★".repeat(Number(photo.rating)) : "";
+            rating.setAttribute("aria-label", Number(photo.rating) + " csillag");
+            actions.append(rating);
             const remove = document.createElement("button");
             remove.className = "icon-button";
             remove.type = "button";
@@ -292,12 +322,10 @@ const title = "PicPocket";
               }
             });
             actions.append(remove);
-            card.append(image, caption, actions);
-            card.dataset.aspect = photo.width && photo.height ? String(photo.width / photo.height) : "1.5";
+            card.append(head, stage, caption, actions);
             card.dataset.photoId = photo.id;
             photoGrid.append(card);
           }
-          layoutGalleryRows();
           galleryStatus.textContent = data.photos.length
             ? data.photos.length + (searchTerm ? " találat." : " fotó az archívumban.")
             : (searchTerm ? "Nincs találat." : "0 fotó · A galéria üres.");
@@ -305,53 +333,6 @@ const title = "PicPocket";
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
         }
       }
-
-      function layoutGalleryRows() {
-        const cards = Array.from(photoGrid.querySelectorAll(":scope > .photo-card"));
-        const width = photoGrid.clientWidth;
-        if (!width || !cards.length) return;
-        const gap = window.matchMedia("(max-width: 640px)").matches ? 10 : 14;
-        const targetHeight = window.matchMedia("(max-width: 640px)").matches ? 145 : 205;
-        const rows = [];
-        let row = [];
-        let ratioSum = 0;
-        for (const card of cards) {
-          const ratio = Math.max(0.55, Math.min(2.4, Number(card.dataset.aspect) || 1.5));
-          const projected = (ratioSum + ratio) * targetHeight + row.length * gap;
-          if (row.length && projected > width) {
-            rows.push(row);
-            row = [];
-            ratioSum = 0;
-          }
-          row.push({ card, ratio });
-          ratioSum += ratio;
-        }
-        if (row.length) rows.push(row);
-        photoGrid.replaceChildren();
-        for (let index = 0; index < rows.length; index++) {
-          const items = rows[index];
-          const isLast = index === rows.length - 1;
-          const sum = items.reduce((total, item) => total + item.ratio, 0);
-          const rowHeight = isLast
-            ? targetHeight
-            : Math.max(110, Math.min(300, (width - gap * (items.length - 1)) / sum));
-          const rowElement = document.createElement("div");
-          rowElement.className = "photo-row";
-          for (const item of items) {
-            const cardWidth = item.ratio * rowHeight;
-            item.card.style.width = cardWidth + "px";
-            const image = item.card.querySelector("img");
-            image.style.height = rowHeight + "px";
-            rowElement.append(item.card);
-          }
-          photoGrid.append(rowElement);
-        }
-      }
-      let galleryResizeTimer = null;
-      window.addEventListener("resize", () => {
-        clearTimeout(galleryResizeTimer);
-        galleryResizeTimer = setTimeout(layoutGalleryRows, 120);
-      });
 
       searchInput.addEventListener("input", () => {
         clearTimeout(searchTimer);
