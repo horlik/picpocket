@@ -417,7 +417,7 @@ const title = "PicPocket";
           allCollections.type = "button"; allCollections.className = "library-filter" + (!activeCollectionId ? " active" : "");
           allCollections.dataset.collection = ""; allCollections.textContent = "Összes fotó";
           galleryCollections.append(allCollections);
-          for (const folder of folderData.folders || []) {
+          for (const folder of [...(folderData.folders || [])].sort((a, b) => a.title.localeCompare(b.title, "hu", { sensitivity: "base" }))) {
             const details = document.createElement("details");
             details.className = "sidebar-folder";
             details.open = (collectionData.collections || []).some(item => item.folder_id === folder.id && item.id === activeCollectionId);
@@ -425,13 +425,13 @@ const title = "PicPocket";
             summary.textContent = folder.title;
             const items = document.createElement("div");
             items.className = "sidebar-folder-items";
-            for (const collection of (collectionData.collections || []).filter(item => item.folder_id === folder.id)) {
+            for (const collection of (collectionData.collections || []).filter(item => item.folder_id === folder.id).sort((a, b) => a.title.localeCompare(b.title, "hu", { sensitivity: "base" }))) {
               const button = document.createElement("button"); button.type = "button"; button.className = "library-filter" + (activeCollectionId === collection.id ? " active" : ""); button.dataset.collection = collection.id; button.textContent = collection.title + " · " + (collection.photo_count || 0); items.append(button);
             }
             details.append(summary, items);
             galleryCollections.append(details);
           }
-          const unfiled = (collectionData.collections || []).filter(item => !item.folder_id);
+          const unfiled = (collectionData.collections || []).filter(item => !item.folder_id).sort((a, b) => a.title.localeCompare(b.title, "hu", { sensitivity: "base" }));
           if (unfiled.length) {
             const heading = document.createElement("div"); heading.className = "sidebar-section-title"; heading.style.marginTop = "12px"; heading.textContent = "Mappán kívül"; galleryCollections.append(heading);
             for (const collection of unfiled) {
