@@ -490,12 +490,23 @@ app.get("/api/gallery", async (c) => {
     const rawSearch = (c.req.query("q") ?? "").trim().slice(0, 160);
     const allTerms = rawSearch.split(/\s+/).filter(Boolean).slice(0, 8);
     const ratingTerms = allTerms.filter((term) => /^star[0-5]$/i.test(term));
-    const terms = allTerms.filter((term) => !/^star[0-5]$/i.test(term));
+    const flagTerms = allTerms.filter((term) => /^(picked|rejected|unflagged)$/i.test(term));
+    const colorTerms = allTerms.filter((term) => /^color(red|yellow|green|blue|purple|none)$/i.test(term));
+    const specialTerms = new Set([...ratingTerms, ...flagTerms, ...colorTerms]);
+    const terms = allTerms.filter((term) => !specialTerms.has(term));
     const conditions = ["p.user_id = 'owner'", "p.deleted_at IS NULL"];
     const bindings: (string | number)[] = [];
     for (const term of ratingTerms) {
       conditions.push("COALESCE(p.rating, 0) = ?");
       bindings.push(Number(term.slice(4)));
+    }
+    for (const term of flagTerms) {
+      conditions.push("p.flag_status = ?");
+      bindings.push(term.toLowerCase() === "unflagged" ? "none" : term.toLowerCase());
+    }
+    for (const term of colorTerms) {
+      conditions.push("p.color_label = ?");
+      bindings.push(term.slice(5).toLowerCase());
     }
     for (const term of terms) {
       const pattern = "%" + term + "%";
