@@ -10,3 +10,6 @@ CREATE TABLE IF NOT EXISTS collection_folders (
 ALTER TABLE collections ADD COLUMN folder_id TEXT REFERENCES collection_folders(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_collections_user_folder
   ON collections(user_id, folder_id);
+
+-- Remove the old collection tree; all collections now live at the same level.
+UPDATE collections SET parent_id = NULL WHERE parent_id IS NOT NULL;
