@@ -353,17 +353,22 @@ const title = "PicPocket";
           }
           libraryCollections = collectionData.collections || [];
           libraryCategories = categoryData.categories || [];
+          const folderResponse = await fetch("/backend/api/collection-folders", { credentials: "same-origin" });
+          const folderData = await folderResponse.json();
+          if (!folderResponse.ok || folderData.ok !== true) throw new Error("A mappák nem tölthetők be.");
           galleryCollections.replaceChildren();
           const allCollections = document.createElement("button");
           allCollections.type = "button"; allCollections.className = "library-filter" + (!activeCollectionId ? " active" : "");
           allCollections.dataset.collection = ""; allCollections.textContent = "Összes fotó";
           galleryCollections.append(allCollections);
-          for (const collection of collectionData.collections || []) {
-            const button = document.createElement("button");
-            button.type = "button"; button.className = "library-filter" + (activeCollectionId === collection.id ? " active" : "");
-            button.dataset.collection = collection.id;
-            button.textContent = collection.title + " · " + (collection.photo_count || 0);
-            galleryCollections.append(button);
+          for (const folder of folderData.folders || []) {
+            const heading = document.createElement("div"); heading.className = "library-nav-heading"; heading.textContent = folder.title; galleryCollections.append(heading);
+            for (const collection of (collectionData.collections || []).filter(item => item.folder_id === folder.id)) {
+              const button = document.createElement("button"); button.type = "button"; button.className = "library-filter" + (activeCollectionId === collection.id ? " active" : ""); button.dataset.collection = collection.id; button.textContent = collection.title + " · " + (collection.photo_count || 0); galleryCollections.append(button);
+            }
+          }
+          for (const collection of (collectionData.collections || []).filter(item => !item.folder_id)) {
+            const button = document.createElement("button"); button.type = "button"; button.className = "library-filter" + (activeCollectionId === collection.id ? " active" : ""); button.dataset.collection = collection.id; button.textContent = collection.title + " · " + (collection.photo_count || 0); galleryCollections.append(button);
           }
           galleryCategories.replaceChildren();
           const allCategories = document.createElement("button");
