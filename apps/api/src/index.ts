@@ -878,9 +878,15 @@ app.post("/api/collections", async (c) => {
     await ensureInboxCollection(c.env.DB);
     if (parentId) {
       const parent = await c.env.DB.prepare(
-        "SELECT id FROM collections WHERE id = ? AND user_id = 'owner'"
-      ).bind(parentId).first();
-      if (!parent) return c.json({ ok: false, error: "A szülőkollekció nem található." }, 404);
+        `WITH RECURSIVE ancestors(id, parent_id, depth) AS (
+           SELECT id, parent_id, 1 FROM collections WHERE id = ? AND user_id = 'owner'
+           UNION ALL
+           SELECT p.id, p.parent_id, a.depth + 1 FROM collections p
+           JOIN ancestors a ON p.id = a.parent_id WHERE a.depth < 4
+         ) SELECT MAX(depth) AS depth FROM ancestors`
+      ).bind(parentId).first<{ depth: number | null }>();
+      if (!parent || parent.depth === null) return c.json({ ok: false, error: "A szülőkollekció nem található." }, 404);
+      if (parent.depth >= 3) return c.json({ ok: false, error: "Legfeljebb három kollekciószint engedélyezett." }, 400);
     }
     const id = crypto.randomUUID();
     await c.env.DB.prepare(
@@ -932,6 +938,25 @@ app.patch("/api/collections/:id", async (c) => {
          ) SELECT id FROM descendants WHERE id = ? LIMIT 1`
       ).bind(id, parentId).first();
       if (cycle) return c.json({ ok: false, error: "A kollekció nem helyezhető saját leszármazottja alá." }, 400);
+    }
+    const parentDepth = parentId ? await c.env.DB.prepare(
+      `WITH RECURSIVE ancestors(id, parent_id, depth) AS (
+         SELECT id, parent_id, 1 FROM collections WHERE id = ? AND user_id = 'owner'
+         UNION ALL
+         SELECT p.id, p.parent_id, a.depth + 1 FROM collections p
+         JOIN ancestors a ON p.id = a.parent_id WHERE a.depth < 4
+       ) SELECT MAX(depth) AS depth FROM ancestors`
+    ).bind(parentId).first<{ depth: number | null }>() : { depth: 0 };
+    const subtreeDepth = await c.env.DB.prepare(
+      `WITH RECURSIVE descendants(id, depth) AS (
+         SELECT id, 0 FROM collections WHERE id = ?
+         UNION ALL
+         SELECT child.id, d.depth + 1 FROM collections child
+         JOIN descendants d ON child.parent_id = d.id
+       ) SELECT MAX(depth) AS depth FROM descendants`
+    ).bind(id).first<{ depth: number | null }>();
+    if ((parentDepth?.depth ?? 0) + 1 + (subtreeDepth?.depth ?? 0) > 3) {
+      return c.json({ ok: false, error: "Az áthelyezés háromnál mélyebb kollekcióhierarchiát eredményezne." }, 400);
     }
 
     await c.env.DB.prepare(
@@ -987,9 +1012,19 @@ app.post("/api/collections/:id/photos", async (c) => {
       c.env.DB.prepare("SELECT id FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL").bind(photoId).first()
     ]);
     if (!collection || !photo) return c.json({ ok: false, error: "A kollekció vagy a fotó nem található." }, 404);
-    await c.env.DB.prepare(
-      "INSERT OR IGNORE INTO collection_photos (collection_id, photo_id) VALUES (?, ?)"
-    ).bind(collectionId, photoId).run();
+    const ancestors = await c.env.DB.prepare(
+      `WITH RECURSIVE parent_chain(id, parent_id) AS (
+         SELECT id, parent_id FROM collections WHERE id = ? AND user_id = 'owner'
+         UNION ALL
+         SELECT p.id, p.parent_id FROM collections p
+         JOIN parent_chain chain ON p.id = chain.parent_id
+       ) SELECT id FROM parent_chain`
+    ).bind(collectionId).all<{ id: string }>();
+    const memberships = (ancestors.results || []).map(item =>
+      c.env.DB.prepare("INSERT OR IGNORE INTO collection_photos (collection_id, photo_id) VALUES (?, ?)").bind(item.id, photoId)
+    );
+    memberships.push(c.env.DB.prepare("DELETE FROM collection_photos WHERE collection_id = 'inbox' AND photo_id = ?").bind(photoId));
+    await c.env.DB.batch(memberships);
     return c.json({ ok: true });
   } catch {
     return c.json({ ok: false, error: "A fotó hozzárendelése nem sikerült." }, 503);
