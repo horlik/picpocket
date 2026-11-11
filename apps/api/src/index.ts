@@ -300,6 +300,77 @@ app.post("/api/photos", async (c) => {
   }
 });
 
+// Move a photo to the recoverable trash. Its R2 objects and collection links are retained.
+app.delete("/api/photos/:id", async (c) => {
+  try {
+    const result = await c.env.DB.prepare(
+      "UPDATE photos SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(c.req.param("id")).run();
+    if (!result.meta.changes) {
+      return c.json({ ok: false, error: "A fotó nem található az aktív archívumban." }, 404);
+    }
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A fotó lomtárba helyezése nem sikerült." }, 503);
+  }
+});
+
+// List recoverable photos in the trash.
+app.get("/api/trash", async (c) => {
+  try {
+    const result = await c.env.DB.prepare(
+      `SELECT id, original_filename AS filename, title, description, rating,
+              width, height, taken_at, uploaded_at, deleted_at, processing_status
+       FROM photos
+       WHERE user_id = 'owner' AND deleted_at IS NOT NULL
+       ORDER BY deleted_at DESC
+       LIMIT 200`
+    ).all();
+    return c.json({ ok: true, photos: result.results ?? [], limit: 200 });
+  } catch {
+    return c.json({ ok: false, error: "A lomtár jelenleg nem érhető el." }, 503);
+  }
+});
+
+// Restore a photo without changing its original image or collection assignments.
+app.post("/api/photos/:id/restore", async (c) => {
+  try {
+    const result = await c.env.DB.prepare(
+      "UPDATE photos SET deleted_at = NULL WHERE id = ? AND user_id = 'owner' AND deleted_at IS NOT NULL"
+    ).bind(c.req.param("id")).run();
+    if (!result.meta.changes) {
+      return c.json({ ok: false, error: "A fotó nem található a lomtárban." }, 404);
+    }
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A fotó visszaállítása nem sikerült." }, 503);
+  }
+});
+
+// Permanently remove both R2 objects before deleting the D1 record.
+// R2 delete is idempotent, so a retry is safe if only one object was removed.
+app.delete("/api/photos/:id/permanent", async (c) => {
+  try {
+    const photo = await c.env.DB.prepare(
+      "SELECT object_key, thumbnail_object_key FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NOT NULL"
+    ).bind(c.req.param("id")).first<{ object_key: string; thumbnail_object_key: string | null }>();
+    if (!photo) return c.json({ ok: false, error: "A fotó nem található a lomtárban." }, 404);
+
+    const keys = [photo.object_key, photo.thumbnail_object_key].filter((key): key is string => Boolean(key));
+    await Promise.all(keys.map((key) => c.env.BUCKET.delete(key)));
+
+    const result = await c.env.DB.prepare(
+      "DELETE FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NOT NULL"
+    ).bind(c.req.param("id")).run();
+    if (!result.meta.changes) {
+      return c.json({ ok: false, error: "A fotó adatbázisrekordja nem törölhető." }, 409);
+    }
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A végleges törlés nem sikerült. Próbáld újra; a művelet biztonságosan ismételhető." }, 503);
+  }
+});
+
 // Private image delivery. The route is protected by the /api/* session middleware.
 app.get("/api/photos/:id/thumbnail", async (c) => {
   try {
