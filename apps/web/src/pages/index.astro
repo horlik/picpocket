@@ -520,7 +520,7 @@ const title = "PicPocket";
           const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id), {
             method: "PATCH", credentials: "same-origin",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ title: detailTitle.value, description: detailDescription.value, rating: Number(detailRating.value), tags })
+            body: JSON.stringify({ title: detailTitle.value, description: detailDescription.value, rating: Number(detailRating.value), tags, flagStatus: detailFlag.value, colorLabel: detailColor.value })
           });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error(data.error || "A mentés nem sikerült.");
