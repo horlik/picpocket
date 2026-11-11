@@ -41,6 +41,13 @@ const title = "PicPocket";
       h2 { margin: 8px 0 0; font-size: clamp(30px, 5vw, 42px); letter-spacing: -.05em; }
       .toolbar { display: flex; gap: 10px; }
       .search { width: min(260px, 35vw); }
+      .library-nav { display: flex; flex-wrap: wrap; gap: 24px 36px; padding: 16px 0 4px; border-bottom: 1px solid #292929; }
+      .library-nav-group { min-width: 0; }
+      .library-nav-heading { margin-bottom: 9px; color: #888; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+      .library-nav-items { display: flex; flex-wrap: wrap; gap: 7px; }
+      .library-filter { padding: 7px 11px; border: 1px solid #383838; border-radius: 18px; background: transparent; color: #bbb; font-size: 12px; }
+      .library-filter:hover { border-color: #777; color: #fff; background: transparent; }
+      .library-filter.active { border-color: #aaa; color: #fff; background: #292929; }
       .empty { min-height: 380px; border: 1px dashed #393939; border-radius: 16px; display: grid; place-items: center; text-align: center; padding: 36px 20px; }
       .empty-inner { max-width: 440px; }
       :global(.photo-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 22px; align-items: stretch; }
@@ -178,6 +185,16 @@ const title = "PicPocket";
             <button class="button secondary" id="upload-button" type="button">Feltöltés</button>
           </div>
         </div>
+        <section class="library-nav" aria-label="Kollekciók és kategóriák">
+          <div class="library-nav-group">
+            <div class="library-nav-heading">Kollekciók</div>
+            <div class="library-nav-items" id="gallery-collections"><button type="button" class="library-filter active" data-collection="">Összes fotó</button></div>
+          </div>
+          <div class="library-nav-group">
+            <div class="library-nav-heading">Kategóriák</div>
+            <div class="library-nav-items" id="gallery-categories"><button type="button" class="library-filter active" data-category="">Minden kategória</button></div>
+          </div>
+        </section>
         <section class="empty" id="empty-state">
           <div class="empty-inner">
             <div class="empty-mark" aria-hidden="true">＋</div>
@@ -252,6 +269,10 @@ const title = "PicPocket";
       const message = document.querySelector("#message");
       const logout = document.querySelector("#logout");
       const galleryStatus = document.querySelector("#gallery-status");
+      const galleryCollections = document.querySelector("#gallery-collections");
+      const galleryCategories = document.querySelector("#gallery-categories");
+      let activeCollectionId = "";
+      let activeCategoryId = "";
       const searchInput = document.querySelector("#search");
       let searchTimer = null;
       let activeSearch = "";
@@ -306,14 +327,70 @@ const title = "PicPocket";
         loginView.hidden = value;
         appView.hidden = !value;
         message.textContent = "";
-        if (value) { loadGallery(); }
+        if (value) { loadLibraryNavigation(); loadGallery(); }
       }
+
+      async function loadLibraryNavigation() {
+        try {
+          const [collectionResponse, categoryResponse] = await Promise.all([
+            fetch("/backend/api/collections", { credentials: "same-origin" }),
+            fetch("/backend/api/categories", { credentials: "same-origin" })
+          ]);
+          const [collectionData, categoryData] = await Promise.all([collectionResponse.json(), categoryResponse.json()]);
+          if (!collectionResponse.ok || collectionData.ok !== true || !categoryResponse.ok || categoryData.ok !== true) {
+            throw new Error("A rendszerezési adatok nem tölthetők be.");
+          }
+          galleryCollections.replaceChildren();
+          const allCollections = document.createElement("button");
+          allCollections.type = "button"; allCollections.className = "library-filter" + (!activeCollectionId ? " active" : "");
+          allCollections.dataset.collection = ""; allCollections.textContent = "Összes fotó";
+          galleryCollections.append(allCollections);
+          for (const collection of collectionData.collections || []) {
+            const button = document.createElement("button");
+            button.type = "button"; button.className = "library-filter" + (activeCollectionId === collection.id ? " active" : "");
+            button.dataset.collection = collection.id;
+            button.textContent = collection.title + " · " + (collection.photo_count || 0);
+            galleryCollections.append(button);
+          }
+          galleryCategories.replaceChildren();
+          const allCategories = document.createElement("button");
+          allCategories.type = "button"; allCategories.className = "library-filter" + (!activeCategoryId ? " active" : "");
+          allCategories.dataset.category = ""; allCategories.textContent = "Minden kategória";
+          galleryCategories.append(allCategories);
+          for (const category of categoryData.categories || []) {
+            const button = document.createElement("button");
+            button.type = "button"; button.className = "library-filter" + (activeCategoryId === category.id ? " active" : "");
+            button.dataset.category = category.id; button.textContent = category.name;
+            galleryCategories.append(button);
+          }
+        } catch (error) {
+          galleryStatus.textContent = error instanceof Error ? error.message : "A kollekciók és kategóriák nem érhetők el.";
+        }
+      }
+      galleryCollections.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-collection]");
+        if (!button) return;
+        activeCollectionId = button.dataset.collection || "";
+        loadLibraryNavigation();
+        loadGallery(searchInput.value.trim());
+      });
+      galleryCategories.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-category]");
+        if (!button) return;
+        activeCategoryId = button.dataset.category || "";
+        loadLibraryNavigation();
+        loadGallery(searchInput.value.trim());
+      });
 
       async function loadGallery(searchTerm = activeSearch) {
         activeSearch = searchTerm;
         galleryStatus.textContent = searchTerm ? "Keresés…" : "Galéria betöltése…";
         try {
-          const query = searchTerm ? "?q=" + encodeURIComponent(searchTerm) : "";
+          const params = new URLSearchParams();
+          if (searchTerm) params.set("q", searchTerm);
+          if (activeCollectionId) params.set("collectionId", activeCollectionId);
+          if (activeCategoryId) params.set("categoryId", activeCategoryId);
+          const query = params.toString() ? "?" + params.toString() : "";
           const response = await fetch("/backend/api/gallery" + query, { credentials: "same-origin" });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
