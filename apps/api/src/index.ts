@@ -2,6 +2,7 @@ import { Hono } from "hono";
 
 type Bindings = {
   DB: D1Database;
+  BUCKET: R2Bucket;
   AUTH_PASSWORD_HASH: string;
   SESSION_SECRET: string;
 };
@@ -202,7 +203,98 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
-// Private gallery metadata endpoint. Image delivery is not enabled until object storage is configured.
+// Upload an original JPEG to private R2 storage and register its metadata in D1.
+app.post("/api/photos", async (c) => {
+  let formData: FormData;
+  try {
+    formData = await c.req.formData();
+  } catch {
+    return c.json({ ok: false, error: "Érvénytelen feltöltési kérés." }, 400);
+  }
+
+  const file = formData.get("file");
+  if (!(file instanceof File)) {
+    return c.json({ ok: false, error: "Nem található feltöltendő fájl." }, 400);
+  }
+  if (file.size < 1 || file.size > 25 * 1024 * 1024) {
+    return c.json({ ok: false, error: "A JPG mérete legfeljebb 25 MB lehet." }, 413);
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (!isJpeg) {
+    return c.json({ ok: false, error: "Csak érvényes JPEG-fájl tölthető fel." }, 415);
+  }
+
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+  try {
+    await ensureInboxCollection(c.env.DB);
+    const duplicate = await c.env.DB.prepare(
+      "SELECT id FROM photos WHERE user_id = 'owner' AND sha256 = ? AND deleted_at IS NULL"
+    ).bind(sha256).first<{ id: string }>();
+    if (duplicate) return c.json({ ok: false, error: "Ez a fotó már szerepel az archívumban.", duplicateId: duplicate.id }, 409);
+
+    const id = crypto.randomUUID();
+    const objectKey = `original/owner/${id}.jpg`;
+    const safeFilename = file.name.replace(/[\\/\\0-\\x1f\\x7f]/g, "_").slice(0, 240) || "photo.jpg";
+
+    await c.env.BUCKET.put(objectKey, bytes, {
+      httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=0, no-store" },
+      customMetadata: { photoId: id, originalFilename: safeFilename, sha256 }
+    });
+
+    try {
+      await c.env.DB.batch([
+        c.env.DB.prepare(
+          `INSERT INTO photos (id, user_id, object_key, original_filename, sha256, mime_type, file_size, processing_status)
+           VALUES (?, 'owner', ?, ?, ?, 'image/jpeg', ?, 'ready')`
+        ).bind(id, objectKey, safeFilename, sha256, bytes.byteLength),
+        c.env.DB.prepare(
+          "INSERT INTO collection_photos (collection_id, photo_id) VALUES ('inbox', ?)"
+        ).bind(id)
+      ]);
+    } catch (error) {
+      await c.env.BUCKET.delete(objectKey);
+      throw error;
+    }
+
+    return c.json({
+      ok: true,
+      photo: { id, filename: safeFilename, file_size: bytes.byteLength, sha256, processing_status: "ready" }
+    }, 201);
+  } catch {
+    return c.json({ ok: false, error: "A fotó mentése nem sikerült." }, 503);
+  }
+});
+
+// Private image delivery. The route is protected by the /api/* session middleware.
+app.get("/api/photos/:id/content", async (c) => {
+  try {
+    const photo = await c.env.DB.prepare(
+      "SELECT object_key, original_filename FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(c.req.param("id")).first<{ object_key: string; original_filename: string }>();
+    if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+
+    const object = await c.env.BUCKET.get(photo.object_key);
+    if (!object) return c.json({ ok: false, error: "A képfájl nem található a tárhelyen." }, 404);
+
+    return new Response(object.body, {
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(object.size),
+        "Content-Disposition": `inline; filename="photo.jpg"`,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff"
+      }
+    });
+  } catch {
+    return c.json({ ok: false, error: "A fotó jelenleg nem tölthető be." }, 503);
+  }
+});
+
+// Private gallery metadata endpoint.
 app.get("/api/gallery", async (c) => {
   try {
     const result = await c.env.DB.prepare(
@@ -218,7 +310,7 @@ app.get("/api/gallery", async (c) => {
       ok: true,
       photos: result.results ?? [],
       limit: 100,
-      storageReady: false
+      storageReady: true
     });
   } catch {
     return c.json({ ok: false, error: "Gallery is temporarily unavailable" }, 503);
