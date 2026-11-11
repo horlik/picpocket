@@ -62,6 +62,20 @@ const title = "PicPocket";
       .category-actions button { padding: 7px 10px; font-size: 12px; }
       .category-status { min-height: 20px; color: #999; font-size: 12px; }
       .notice { margin-top: 20px; padding: 14px 16px; border-radius: 9px; background: #1b1b1b; color: #999; font-size: 12px; line-height: 1.6; }
+      .photo-card img { cursor: zoom-in; }
+      .photo-detail { position: fixed; inset: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr) 340px; background: #101010; }
+      .detail-stage { min-width: 0; display: grid; grid-template-rows: auto 1fr auto; padding: 18px; }
+      .detail-toolbar, .detail-navigation { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .detail-image-wrap { min-height: 0; display: grid; place-items: center; overflow: auto; }
+      .detail-image { display: block; max-width: 100%; max-height: calc(100vh - 130px); object-fit: contain; }
+      .detail-sidebar { padding: 26px 22px; border-left: 1px solid #292929; overflow-y: auto; }
+      .detail-sidebar h3 { margin: 0 0 20px; font-size: 18px; }
+      .detail-sidebar form { margin-top: 0; }
+      .detail-sidebar textarea { width: 100%; min-height: 130px; resize: vertical; padding: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; font: inherit; }
+      .detail-sidebar select { width: 100%; padding: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; }
+      .detail-meta { margin-top: 20px; color: #888; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+      .detail-status { min-height: 22px; color: #aaa; font-size: 12px; }
+      @media (max-width: 760px) { .photo-detail { grid-template-columns: 1fr; grid-template-rows: minmax(40vh, 1fr) auto; overflow-y: auto; } .detail-stage { min-height: 42vh; padding: 10px; } .detail-image { max-height: 38vh; } .detail-sidebar { border-left: 0; border-top: 1px solid #292929; padding: 20px 16px; } }
       footer { color: #555; font-size: 11px; margin-top: 52px; }
       @media (max-width: 640px) { .collection-form { grid-template-columns: 1fr; } .collection-item { align-items: flex-start; flex-direction: column; } .category-form { flex-direction: column; } .category-form input { max-width: none; } .category-head { align-items: flex-start; } .category-item { align-items: flex-start; flex-direction: column; } header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; } .search { width: 100%; } .empty { min-height: 320px; } }
     </style>
@@ -111,6 +125,26 @@ const title = "PicPocket";
           </div>
         </section>
         <div class="photo-grid" id="photo-grid"></div>
+        <section class="photo-detail" id="photo-detail" role="dialog" aria-modal="true" aria-label="Fotó részletei" hidden>
+          <div class="detail-stage">
+            <div class="detail-toolbar"><span class="muted" id="detail-position"></span><button class="button secondary" id="detail-close" type="button">Bezárás ✕</button></div>
+            <div class="detail-image-wrap"><img class="detail-image" id="detail-image" alt="" /></div>
+            <div class="detail-navigation"><button class="button secondary" id="detail-prev" type="button">← Előző</button><button class="button secondary" id="detail-next" type="button">Következő →</button></div>
+          </div>
+          <aside class="detail-sidebar">
+            <h3>Fotó adatai</h3>
+            <form id="detail-form">
+              <label for="detail-title">Cím</label><input id="detail-title" maxlength="200" type="text" />
+              <label for="detail-description">Leírás</label><textarea id="detail-description" maxlength="5000"></textarea>
+              <label for="detail-rating">Értékelés</label>
+              <select id="detail-rating"><option value="0">Nincs értékelés</option><option value="1">★☆☆☆☆</option><option value="2">★★☆☆☆</option><option value="3">★★★☆☆</option><option value="4">★★★★☆</option><option value="5">★★★★★</option></select>
+              <label for="detail-tags">Címkék (vesszővel elválasztva)</label><input id="detail-tags" maxlength="1300" type="text" placeholder="pl. Vác, építészet, este" />
+              <button class="button" id="detail-save" type="submit">Adatok mentése</button>
+            </form>
+            <div class="detail-status" id="detail-status" role="status" aria-live="polite"></div>
+            <div class="detail-meta" id="detail-meta"></div>
+          </aside>
+        </section>
 
         <div class="notice">A galéria külön, kisebb előnézeti képeket használ. Az eredeti JPG változatlanul megmarad az archívumban.</div>
         <div id="gallery-status" class="muted" role="status" aria-live="polite"></div>
@@ -134,6 +168,22 @@ const title = "PicPocket";
       const photoFiles = document.querySelector("#photo-files");
       const uploadButton = document.querySelector("#upload-button");
       const emptyState = document.querySelector("#empty-state");
+      const photoDetail = document.querySelector("#photo-detail");
+      const detailImage = document.querySelector("#detail-image");
+      const detailPosition = document.querySelector("#detail-position");
+      const detailClose = document.querySelector("#detail-close");
+      const detailPrev = document.querySelector("#detail-prev");
+      const detailNext = document.querySelector("#detail-next");
+      const detailForm = document.querySelector("#detail-form");
+      const detailTitle = document.querySelector("#detail-title");
+      const detailDescription = document.querySelector("#detail-description");
+      const detailRating = document.querySelector("#detail-rating");
+      const detailTags = document.querySelector("#detail-tags");
+      const detailSave = document.querySelector("#detail-save");
+      const detailStatus = document.querySelector("#detail-status");
+      const detailMeta = document.querySelector("#detail-meta");
+      let galleryPhotos = [];
+      let currentPhotoIndex = -1;
       const categoryForm = document.querySelector("#category-form");
       const categoryName = document.querySelector("#category-name");
       const categorySubmit = document.querySelector("#category-submit");
@@ -162,6 +212,7 @@ const title = "PicPocket";
           const response = await fetch("/backend/api/gallery", { credentials: "same-origin" });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
+          galleryPhotos = data.photos;
           photoGrid.replaceChildren();
           emptyState.hidden = data.photos.length > 0;
           for (const photo of data.photos) {
@@ -171,6 +222,7 @@ const title = "PicPocket";
             image.loading = "lazy";
             image.alt = photo.title || photo.filename || "Fotó";
             image.src = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/thumbnail";
+            image.addEventListener("click", () => openPhoto(photo.id));
             const caption = document.createElement("div");
             caption.textContent = photo.title || photo.filename || "Névtelen fotó";
             const actions = document.createElement("div");
@@ -188,7 +240,6 @@ const title = "PicPocket";
                 const data = await response.json();
                 if (!response.ok || data.ok !== true) throw new Error(data.error || "A fotó nem helyezhető a lomtárba.");
                 await loadGallery();
-                await loadTrash();
               } catch (error) {
                 galleryStatus.textContent = error instanceof Error ? error.message : "A művelet nem sikerült.";
                 remove.disabled = false;
@@ -205,6 +256,81 @@ const title = "PicPocket";
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
         }
       }
+
+      async function openPhoto(photoId) {
+        currentPhotoIndex = galleryPhotos.findIndex(photo => photo.id === photoId);
+        if (currentPhotoIndex < 0) return;
+        photoDetail.hidden = false;
+        document.body.style.overflow = "hidden";
+        await showCurrentPhoto();
+      }
+
+      async function showCurrentPhoto() {
+        const photo = galleryPhotos[currentPhotoIndex];
+        if (!photo) return;
+        detailStatus.textContent = "Adatok betöltése…";
+        detailPosition.textContent = (currentPhotoIndex + 1) + " / " + galleryPhotos.length;
+        detailImage.src = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/content";
+        detailImage.alt = photo.title || photo.filename || "Fotó";
+        detailPrev.disabled = currentPhotoIndex <= 0;
+        detailNext.disabled = currentPhotoIndex >= galleryPhotos.length - 1;
+        try {
+          const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id), { credentials: "same-origin" });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A fotó adatai nem tölthetők be.");
+          detailTitle.value = data.photo.title || "";
+          detailDescription.value = data.photo.description || "";
+          detailRating.value = String(data.photo.rating || 0);
+          detailTags.value = (data.tags || []).map(tag => tag.name).join(", ");
+          detailMeta.textContent = [
+            data.photo.filename,
+            data.photo.width && data.photo.height ? data.photo.width + " × " + data.photo.height + " px" : "",
+            data.photo.taken_at ? "Készült: " + new Date(data.photo.taken_at).toLocaleString("hu-HU") : "",
+            data.photo.uploaded_at ? "Feltöltve: " + new Date(data.photo.uploaded_at).toLocaleString("hu-HU") : ""
+          ].filter(Boolean).join("\n");
+          detailStatus.textContent = "";
+        } catch (error) { detailStatus.textContent = error instanceof Error ? error.message : "Betöltési hiba."; }
+      }
+
+      function closePhoto() {
+        photoDetail.hidden = true;
+        detailImage.removeAttribute("src");
+        document.body.style.overflow = "";
+        currentPhotoIndex = -1;
+      }
+      detailClose.addEventListener("click", closePhoto);
+      detailPrev.addEventListener("click", async () => { if (currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto(); } });
+      detailNext.addEventListener("click", async () => { if (currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); } });
+      document.addEventListener("keydown", async (event) => {
+        if (photoDetail.hidden) return;
+        if (event.key === "Escape") closePhoto();
+        if (event.key === "ArrowLeft" && currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto(); }
+        if (event.key === "ArrowRight" && currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); }
+      });
+      detailForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const photo = galleryPhotos[currentPhotoIndex];
+        if (!photo) return;
+        detailSave.disabled = true;
+        detailStatus.textContent = "Mentés…";
+        try {
+          const tags = detailTags.value.split(",").map(tag => tag.trim()).filter(Boolean);
+          const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id), {
+            method: "PATCH", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: detailTitle.value, description: detailDescription.value, rating: Number(detailRating.value), tags })
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A mentés nem sikerült.");
+          photo.title = detailTitle.value.trim();
+          photo.description = detailDescription.value;
+          photo.rating = Number(detailRating.value);
+          await loadGallery();
+          detailStatus.textContent = "Mentve.";
+          detailPosition.textContent = (currentPhotoIndex + 1) + " / " + galleryPhotos.length;
+        } catch (error) { detailStatus.textContent = error instanceof Error ? error.message : "A mentés nem sikerült."; }
+        finally { detailSave.disabled = false; }
+      });
 
       async function createThumbnail(file) {
         const bitmap = await createImageBitmap(file);
