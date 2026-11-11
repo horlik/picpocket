@@ -106,7 +106,6 @@ const title = "PicPocket – Adminisztráció";
           <form class="category-form" id="folder-form"><input id="folder-title" type="text" maxlength="80" placeholder="Új mappa neve" required /><button class="button" type="submit">Mappa létrehozása</button></form>
           <div class="collection-list" id="folder-list"></div>
           <div class="collection-status" id="folder-status" role="status" aria-live="polite"></div>
-          <div class="collection-status" id="collection-status" role="status" aria-live="polite"></div>
         </section>
         <section class="category-panel" aria-labelledby="category-title">
           <div class="category-head"><div><div class="eyebrow">Rendszerezés</div><h3 id="category-title">Kategóriák</h3></div><span class="muted" id="category-count"></span></div>
@@ -273,11 +272,16 @@ const title = "PicPocket – Adminisztráció";
           info.append(name, meta); item.append(info);
           if (!collection.is_system) {
             const actions = document.createElement("div"); actions.className = "category-actions";
+            const move = document.createElement("select"); move.setAttribute("aria-label", collection.title + " mappája");
+            const noFolder = document.createElement("option"); noFolder.value = ""; noFolder.textContent = "Nincs mappa"; move.append(noFolder);
+            for (const folder of collectionFolders) { const option = document.createElement("option"); option.value = folder.id; option.textContent = folder.title; move.append(option); }
+            move.value = collection.folder_id || "";
+            move.addEventListener("change", async () => await updateCollectionFolder(collection, move.value || null));
             const rename = document.createElement("button"); rename.className = "button secondary"; rename.type = "button"; rename.textContent = "Átnevezés";
             rename.addEventListener("click", async () => { const nextTitle = window.prompt("Új kollekciónév:", collection.title); if (nextTitle?.trim()) await updateCollection(collection, nextTitle.trim()); });
             const remove = document.createElement("button"); remove.className = "button secondary"; remove.type = "button"; remove.textContent = "Törlés";
             remove.addEventListener("click", async () => { if (window.confirm('Biztosan törlöd ezt a kollekciót: "' + collection.title + '"? A benne lévő fotók a Beérkezett kollekcióba kerülnek.')) await removeCollection(collection.id); });
-            actions.append(rename, remove); item.append(actions);
+            actions.append(move, rename, remove); item.append(actions);
           }
           collectionList.append(item);
         }
@@ -313,6 +317,20 @@ const title = "PicPocket – Adminisztráció";
         event.preventDefault(); const title = folderTitle.value.trim(); if (!title) return;
         await saveFolder("", title, "POST"); if (!folderStatus.textContent) folderTitle.value = "";
       });
+
+      async function updateCollectionFolder(collection, folderId) {
+        collectionStatus.textContent = "Mappa módosítása…";
+        try {
+          const response = await fetch("/backend/api/collections/" + encodeURIComponent(collection.id), {
+            method: "PATCH", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: collection.title, description: collection.description || "", folderId })
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A kollekció áthelyezése nem sikerült.");
+          await loadCollections();
+        } catch (error) { collectionStatus.textContent = error instanceof Error ? error.message : "A kollekció áthelyezése nem sikerült."; }
+      }
 
       async function updateCollection(collection, title) {
         collectionStatus.textContent = "Mentés…";
