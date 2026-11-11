@@ -73,6 +73,15 @@ const title = "PicPocket";
       .detail-sidebar form { margin-top: 0; }
       .detail-sidebar textarea { width: 100%; min-height: 130px; resize: vertical; padding: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; font: inherit; }
       .detail-sidebar select { width: 100%; padding: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; }
+      .rating-stars { display: flex; align-items: center; gap: 5px; margin: 2px 0 8px; }
+      .rating-star, .rating-clear { border: 0; background: transparent; color: #555; cursor: pointer; padding: 2px; font-size: 29px; line-height: 1; }
+      .rating-star.active { color: #f0c75e; }
+      .rating-star:focus-visible, .rating-clear:focus-visible, .icon-button:focus-visible { outline: 2px solid #aaa; outline-offset: 3px; border-radius: 4px; }
+      .rating-clear { margin-left: 8px; color: #888; font-size: 22px; }
+      .icon-button { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid #383838; border-radius: 8px; background: transparent; color: #999; cursor: pointer; }
+      .icon-button:hover { color: #f19a9a; border-color: #754747; }
+      .icon-button:disabled { opacity: .5; cursor: wait; }
+      .photo-card-actions { display: flex; justify-content: flex-end; padding: 4px 8px 8px; }
       .detail-meta { margin-top: 20px; color: #888; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
       .exif-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #292929; }
       .exif-panel h4 { margin: 0 0 10px; color: #ddd; font-size: 13px; }
@@ -140,8 +149,16 @@ const title = "PicPocket";
             <form id="detail-form">
               <label for="detail-title">Cím</label><input id="detail-title" maxlength="200" type="text" />
               <label for="detail-description">Leírás</label><textarea id="detail-description" maxlength="5000"></textarea>
-              <label for="detail-rating">Értékelés</label>
-              <select id="detail-rating"><option value="0">Nincs értékelés</option><option value="1">★☆☆☆☆</option><option value="2">★★☆☆☆</option><option value="3">★★★☆☆</option><option value="4">★★★★☆</option><option value="5">★★★★★</option></select>
+              <label>Értékelés</label>
+              <input id="detail-rating" type="hidden" value="0" />
+              <div class="rating-stars" id="rating-stars" role="radiogroup" aria-label="Fotó értékelése">
+                <button type="button" class="rating-star" data-rating="1" role="radio" aria-label="1 csillag" aria-checked="false">★</button>
+                <button type="button" class="rating-star" data-rating="2" role="radio" aria-label="2 csillag" aria-checked="false">★</button>
+                <button type="button" class="rating-star" data-rating="3" role="radio" aria-label="3 csillag" aria-checked="false">★</button>
+                <button type="button" class="rating-star" data-rating="4" role="radio" aria-label="4 csillag" aria-checked="false">★</button>
+                <button type="button" class="rating-star" data-rating="5" role="radio" aria-label="5 csillag" aria-checked="false">★</button>
+                <button type="button" class="rating-clear" aria-label="Értékelés törlése" title="Értékelés törlése">×</button>
+              </div>
               <label for="detail-tags">Címkék (vesszővel elválasztva)</label><input id="detail-tags" maxlength="1300" type="text" placeholder="pl. Vác, építészet, este" />
               <button class="button" id="detail-save" type="submit">Adatok mentése</button>
             </form>
@@ -186,6 +203,7 @@ const title = "PicPocket";
       const detailTitle = document.querySelector("#detail-title");
       const detailDescription = document.querySelector("#detail-description");
       const detailRating = document.querySelector("#detail-rating");
+      const ratingStars = document.querySelector("#rating-stars");
       const detailTags = document.querySelector("#detail-tags");
       const detailSave = document.querySelector("#detail-save");
       const detailStatus = document.querySelector("#detail-status");
@@ -238,10 +256,13 @@ const title = "PicPocket";
             const caption = document.createElement("div");
             caption.textContent = photo.title || photo.filename || "Névtelen fotó";
             const actions = document.createElement("div");
+            actions.className = "photo-card-actions";
             const remove = document.createElement("button");
-            remove.className = "button secondary";
+            remove.className = "icon-button";
             remove.type = "button";
-            remove.textContent = "Lomtárba";
+            remove.title = "Lomtárba helyezés";
+            remove.setAttribute("aria-label", "Lomtárba helyezés");
+            remove.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg>';
             remove.addEventListener("click", async () => {
               if (!window.confirm('A fotó a lomtárba kerül. Később visszaállítható. Folytatod?')) return;
               remove.disabled = true;
@@ -274,6 +295,31 @@ const title = "PicPocket";
         searchTimer = setTimeout(() => loadGallery(searchInput.value.trim()), 250);
       });
 
+      function updateRatingStars(value) {
+        detailRating.value = String(value);
+        for (const button of ratingStars.querySelectorAll(".rating-star")) {
+          const active = Number(button.dataset.rating) <= value;
+          button.classList.toggle("active", active);
+          button.setAttribute("aria-checked", String(Number(button.dataset.rating) === value));
+        }
+      }
+      ratingStars.addEventListener("click", (event) => {
+        const button = event.target.closest("button");
+        if (!button) return;
+        if (button.classList.contains("rating-clear")) updateRatingStars(0);
+        else if (button.dataset.rating) updateRatingStars(Number(button.dataset.rating));
+      });
+      ratingStars.addEventListener("keydown", (event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const current = Number(detailRating.value);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? 5 :
+          Math.max(0, Math.min(5, current + (event.key === "ArrowRight" ? 1 : -1)));
+        updateRatingStars(next);
+        const target = ratingStars.querySelector(next ? '[data-rating="' + next + '"]' : ".rating-clear");
+        target?.focus();
+      });
+
       async function openPhoto(photoId) {
         currentPhotoIndex = galleryPhotos.findIndex(photo => photo.id === photoId);
         if (currentPhotoIndex < 0) return;
@@ -298,6 +344,7 @@ const title = "PicPocket";
           detailTitle.value = data.photo.title || "";
           detailDescription.value = data.photo.description || "";
           detailRating.value = String(data.photo.rating || 0);
+          updateRatingStars(Number(detailRating.value));
           detailTags.value = (data.tags || []).map(tag => tag.name).join(", ");
           detailMeta.textContent = [
             data.photo.filename,
