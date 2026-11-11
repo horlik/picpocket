@@ -74,6 +74,10 @@ const title = "PicPocket";
       .detail-sidebar textarea { width: 100%; min-height: 130px; resize: vertical; padding: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; font: inherit; }
       .detail-sidebar select { width: 100%; padding: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; }
       .detail-meta { margin-top: 20px; color: #888; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+      .exif-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #292929; }
+      .exif-panel h4 { margin: 0 0 10px; color: #ddd; font-size: 13px; }
+      .exif-grid { display: grid; grid-template-columns: 1fr auto; gap: 7px 14px; color: #888; font-size: 12px; }
+      .exif-grid strong { color: #ccc; font-weight: 500; text-align: right; }
       .detail-status { min-height: 22px; color: #aaa; font-size: 12px; }
       @media (max-width: 760px) { .photo-detail { grid-template-columns: 1fr; grid-template-rows: minmax(40vh, 1fr) auto; overflow-y: auto; } .detail-stage { min-height: 42vh; padding: 10px; } .detail-image { max-height: 38vh; } .detail-sidebar { border-left: 0; border-top: 1px solid #292929; padding: 20px 16px; } }
       footer { color: #555; font-size: 11px; margin-top: 52px; }
@@ -143,6 +147,7 @@ const title = "PicPocket";
             </form>
             <div class="detail-status" id="detail-status" role="status" aria-live="polite"></div>
             <div class="detail-meta" id="detail-meta"></div>
+            <section class="exif-panel" id="exif-panel" hidden><h4>EXIF-adatok</h4><div class="exif-grid" id="exif-grid"></div></section>
           </aside>
         </section>
 
@@ -182,6 +187,8 @@ const title = "PicPocket";
       const detailSave = document.querySelector("#detail-save");
       const detailStatus = document.querySelector("#detail-status");
       const detailMeta = document.querySelector("#detail-meta");
+      const exifPanel = document.querySelector("#exif-panel");
+      const exifGrid = document.querySelector("#exif-grid");
       let galleryPhotos = [];
       let currentPhotoIndex = -1;
       const categoryForm = document.querySelector("#category-form");
@@ -288,6 +295,24 @@ const title = "PicPocket";
             data.photo.taken_at ? "Készült: " + new Date(data.photo.taken_at).toLocaleString("hu-HU") : "",
             data.photo.uploaded_at ? "Feltöltve: " + new Date(data.photo.uploaded_at).toLocaleString("hu-HU") : ""
           ].filter(Boolean).join("\n");
+          const exifItems = [
+            ["Gyártó", data.photo.camera_make],
+            ["Fényképezőgép", data.photo.camera_model],
+            ["Objektív", data.photo.lens_model],
+            ["Gyújtótávolság", data.photo.focal_length != null ? data.photo.focal_length + " mm" : ""],
+            ["Rekesz", data.photo.aperture != null ? "f/" + data.photo.aperture : ""],
+            ["Záridő", data.photo.shutter_speed != null ? (data.photo.shutter_speed >= 1 ? data.photo.shutter_speed + " s" : "1/" + Math.round(1 / data.photo.shutter_speed) + " s") : ""],
+            ["ISO", data.photo.iso]
+          ].filter(item => item[1] !== null && item[1] !== undefined && item[1] !== "");
+          exifGrid.replaceChildren();
+          for (const [label, value] of exifItems) {
+            const name = document.createElement("span");
+            name.textContent = label;
+            const detail = document.createElement("strong");
+            detail.textContent = String(value);
+            exifGrid.append(name, detail);
+          }
+          exifPanel.hidden = exifItems.length === 0;
           detailStatus.textContent = "";
         } catch (error) { detailStatus.textContent = error instanceof Error ? error.message : "Betöltési hiba."; }
       }
