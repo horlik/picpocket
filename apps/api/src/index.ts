@@ -512,12 +512,42 @@ app.get("/api/gallery", async (c) => {
 app.get("/api/photos/:id", async (c) => {
   try {
     const photo = await c.env.DB.prepare(
-      `SELECT id, original_filename AS filename, title, description, rating,
+      `SELECT id, object_key, original_filename AS filename, title, description, rating,
               width, height, taken_at, uploaded_at, exif_json,
               camera_make, camera_model, lens_model, focal_length, aperture, shutter_speed, iso
        FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL`
-    ).bind(c.req.param("id")).first();
+    ).bind(c.req.param("id")).first<{
+      id: string; object_key: string; exif_json: string | null;
+      camera_make: string | null; camera_model: string | null; lens_model: string | null;
+      focal_length: number | null; aperture: number | null; shutter_speed: number | null; iso: number | null;
+      [key: string]: unknown;
+    }>();
     if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+
+    // Backfill EXIF for photos uploaded before EXIF extraction was introduced.
+    if (!photo.exif_json) {
+      const object = await c.env.BUCKET.get(photo.object_key);
+      if (object) {
+        const exif = await readExif(new Uint8Array(await object.arrayBuffer()));
+        await c.env.DB.prepare(
+          `UPDATE photos SET exif_json = ?, taken_at = COALESCE(taken_at, ?),
+             width = COALESCE(width, ?), height = COALESCE(height, ?),
+             camera_make = ?, camera_model = ?, lens_model = ?, focal_length = ?,
+             aperture = ?, shutter_speed = ?, iso = ? WHERE id = ? AND user_id = 'owner'`
+        ).bind(exif.json, exif.takenAt, exif.width, exif.height, exif.cameraMake,
+          exif.cameraModel, exif.lensModel, exif.focalLength, exif.aperture,
+          exif.shutterSpeed, exif.iso, photo.id).run();
+        Object.assign(photo, {
+          taken_at: photo.taken_at ?? exif.takenAt,
+          width: photo.width ?? exif.width,
+          height: photo.height ?? exif.height,
+          camera_make: exif.cameraMake, camera_model: exif.cameraModel,
+          lens_model: exif.lensModel, focal_length: exif.focalLength,
+          aperture: exif.aperture, shutter_speed: exif.shutterSpeed, iso: exif.iso
+        });
+      }
+    }
+
     const tags = await c.env.DB.prepare(
       `SELECT t.id, t.name FROM photo_tags pt
        JOIN tags t ON t.id = pt.tag_id
