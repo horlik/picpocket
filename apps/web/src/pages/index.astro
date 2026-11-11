@@ -131,11 +131,11 @@ const title = "PicPocket";
       .exif-grid strong { color: #ccc; font-weight: 500; text-align: right; }
       .detail-status { min-height: 22px; color: #aaa; font-size: 12px; }
       @media (max-width: 760px) {
-        .photo-detail { height: 100vh; height: 100dvh; grid-template-columns: 1fr; grid-template-rows: minmax(0, 60fr) minmax(0, 40fr); overflow: hidden; }
-        .detail-stage { min-height: 0; padding: 8px; }
+        .photo-detail { display: block; height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+        .detail-stage { height: 100vh; height: 100dvh; min-height: 0; grid-template-rows: auto minmax(0, 1fr) auto; padding: 8px; }
         .detail-image-wrap { min-height: 0; overflow: hidden; }
         .detail-image { max-width: 100%; max-height: 100%; }
-        .detail-sidebar { min-height: 0; border-left: 0; border-top: 1px solid #292929; padding: 14px 16px; overflow-y: auto; }
+        .detail-sidebar { min-height: 0; border-left: 0; border-top: 1px solid #292929; padding: 20px 16px 32px; overflow: visible; }
       }
       footer { color: #555; font-size: 11px; margin-top: 52px; }
       @media (max-width: 640px) { .collection-form { grid-template-columns: 1fr; } .collection-item { align-items: flex-start; flex-direction: column; } .category-form { flex-direction: column; } .category-form input { max-width: none; } .category-head { align-items: flex-start; } .category-item { align-items: flex-start; flex-direction: column; } header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; } .search { width: 100%; } .empty { min-height: 320px; } }
