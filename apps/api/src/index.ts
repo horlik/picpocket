@@ -499,6 +499,16 @@ app.get("/api/gallery", async (c) => {
     const terms = allTerms.filter((term) => !specialTerms.has(term));
     const conditions = ["p.user_id = 'owner'", "p.deleted_at IS NULL"];
     const bindings: (string | number)[] = [];
+    const collectionId = c.req.query("collectionId");
+    const categoryId = c.req.query("categoryId");
+    if (collectionId) {
+      conditions.push("EXISTS (SELECT 1 FROM collection_photos cp_filter WHERE cp_filter.photo_id = p.id AND cp_filter.collection_id = ?)");
+      bindings.push(collectionId);
+    }
+    if (categoryId) {
+      conditions.push("p.category_id = ?");
+      bindings.push(categoryId);
+    }
     for (const term of ratingTerms) {
       conditions.push("COALESCE(p.rating, 0) = ?");
       bindings.push(Number(term.slice(4)));
