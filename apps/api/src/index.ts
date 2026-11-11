@@ -123,6 +123,14 @@ function getCookie(cookieHeader: string | undefined, name: string): string | nul
   return null;
 }
 
+
+async function ensureOwner(db: D1Database): Promise<void> {
+  await db.prepare(
+    `INSERT OR IGNORE INTO users (id, email, auth_provider, auth_subject)
+     VALUES ('owner', 'owner@picpocket.local', 'local', 'owner')`
+  ).run();
+}
+
 app.get("/", (c) => c.json({
   name: "PicPocket API",
   status: "ok",
@@ -214,6 +222,99 @@ app.get("/api/gallery", async (c) => {
     });
   } catch {
     return c.json({ ok: false, error: "Gallery is temporarily unavailable" }, 503);
+  }
+});
+
+
+// Category management. The current authentication model has one fixed owner account.
+app.get("/api/categories", async (c) => {
+  try {
+    await ensureOwner(c.env.DB);
+    const result = await c.env.DB.prepare(
+      `SELECT id, name, parent_id, created_at
+       FROM categories
+       WHERE user_id = 'owner'
+       ORDER BY name COLLATE NOCASE ASC`
+    ).all();
+    return c.json({ ok: true, categories: result.results ?? [] });
+  } catch {
+    return c.json({ ok: false, error: "Categories are temporarily unavailable" }, 503);
+  }
+});
+
+app.post("/api/categories", async (c) => {
+  let body: { name?: unknown };
+  try {
+    body = await c.req.json<{ name?: unknown }>();
+  } catch {
+    return c.json({ ok: false, error: "Invalid request" }, 400);
+  }
+
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 80) {
+    return c.json({ ok: false, error: "Category name must be between 1 and 80 characters" }, 400);
+  }
+
+  try {
+    await ensureOwner(c.env.DB);
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      "INSERT INTO categories (id, user_id, name) VALUES (?, 'owner', ?)"
+    ).bind(id, name).run();
+    const category = await c.env.DB.prepare(
+      "SELECT id, name, parent_id, created_at FROM categories WHERE id = ? AND user_id = 'owner'"
+    ).bind(id).first();
+    return c.json({ ok: true, category }, 201);
+  } catch {
+    return c.json({ ok: false, error: "A category with this name may already exist" }, 409);
+  }
+});
+
+app.patch("/api/categories/:id", async (c) => {
+  let body: { name?: unknown };
+  try {
+    body = await c.req.json<{ name?: unknown }>();
+  } catch {
+    return c.json({ ok: false, error: "Invalid request" }, 400);
+  }
+
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 80) {
+    return c.json({ ok: false, error: "Category name must be between 1 and 80 characters" }, 400);
+  }
+
+  try {
+    await ensureOwner(c.env.DB);
+    const result = await c.env.DB.prepare(
+      "UPDATE categories SET name = ? WHERE id = ? AND user_id = 'owner'"
+    ).bind(name, c.req.param("id")).run();
+
+    if (!result.meta.changes) {
+      return c.json({ ok: false, error: "Category not found" }, 404);
+    }
+
+    const category = await c.env.DB.prepare(
+      "SELECT id, name, parent_id, created_at FROM categories WHERE id = ? AND user_id = 'owner'"
+    ).bind(c.req.param("id")).first();
+    return c.json({ ok: true, category });
+  } catch {
+    return c.json({ ok: false, error: "A category with this name may already exist" }, 409);
+  }
+});
+
+app.delete("/api/categories/:id", async (c) => {
+  try {
+    await ensureOwner(c.env.DB);
+    const result = await c.env.DB.prepare(
+      "DELETE FROM categories WHERE id = ? AND user_id = 'owner'"
+    ).bind(c.req.param("id")).run();
+
+    if (!result.meta.changes) {
+      return c.json({ ok: false, error: "Category not found" }, 404);
+    }
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "Category could not be deleted" }, 503);
   }
 });
 
