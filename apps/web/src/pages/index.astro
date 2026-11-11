@@ -131,6 +131,9 @@ const title = "PicPocket";
       .icon-button:hover { color: #f19a9a; border-color: #754747; }
       .icon-button:disabled { opacity: .5; cursor: wait; }
       .photo-card-actions { display: flex; justify-content: flex-end; padding: 4px 8px 8px; }
+      .detail-collections { display: grid; gap: 8px; margin: 6px 0 16px; }
+      .detail-collection-option { display: flex; align-items: center; gap: 9px; color: #bbb; font-size: 13px; }
+      .detail-collection-option input { width: 16px; height: 16px; margin: 0; accent-color: #ddd; }
       .detail-meta { margin-top: 20px; color: #888; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
       .exif-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #292929; }
       .exif-panel h4 { margin: 0 0 10px; color: #ddd; font-size: 13px; }
@@ -245,6 +248,10 @@ const title = "PicPocket";
                 <button type="button" data-color="purple" class="color-label-dot" title="Lila" aria-label="Lila"><span class="color-swatch purple"></span></button>
                 <button type="button" data-color="none" title="Színcímke törlése" aria-label="Színcímke törlése">○</button>
               </div>
+              <label for="detail-category">Kategória</label>
+              <select id="detail-category" aria-label="Fotó kategóriája"><option value="">Nincs kategória</option></select>
+              <label>Kollekciók</label>
+              <div id="detail-collections" class="detail-collections"></div>
               <label for="detail-tags">Címkék (vesszővel elválasztva)</label><input id="detail-tags" maxlength="1300" type="text" placeholder="pl. Vác, építészet, este" disabled />
               <button class="button" id="detail-save" type="submit" hidden>Adatok mentése</button>
             </form>
@@ -299,6 +306,10 @@ const title = "PicPocket";
       let currentColorLabel = "none";
       const ratingStars = document.querySelector("#rating-stars");
       const detailTags = document.querySelector("#detail-tags");
+      const detailCategory = document.querySelector("#detail-category");
+      const detailCollections = document.querySelector("#detail-collections");
+      let libraryCollections = [];
+      let libraryCategories = [];
       const detailSave = document.querySelector("#detail-save");
       const detailEditToggle = document.querySelector("#detail-edit-toggle");
       let detailEditing = false;
@@ -340,6 +351,8 @@ const title = "PicPocket";
           if (!collectionResponse.ok || collectionData.ok !== true || !categoryResponse.ok || categoryData.ok !== true) {
             throw new Error("A rendszerezési adatok nem tölthetők be.");
           }
+          libraryCollections = collectionData.collections || [];
+          libraryCategories = categoryData.categories || [];
           galleryCollections.replaceChildren();
           const allCollections = document.createElement("button");
           allCollections.type = "button"; allCollections.className = "library-filter" + (!activeCollectionId ? " active" : "");
@@ -679,6 +692,13 @@ const title = "PicPocket";
           currentColorLabel = data.photo.color_label || "none";
           updateLabelControls();
           detailTags.value = (data.tags || []).map(tag => tag.name).join(", ");
+          detailCategory.replaceChildren();
+          const noCategory = document.createElement("option"); noCategory.value = ""; noCategory.textContent = "Nincs kategória"; detailCategory.append(noCategory);
+          for (const category of libraryCategories) {
+            const option = document.createElement("option"); option.value = category.id; option.textContent = category.name; detailCategory.append(option);
+          }
+          detailCategory.value = data.photo.category_id || "";
+          renderDetailCollections(data.collections || []);
           detailMeta.textContent = [
             data.photo.filename,
             data.photo.width && data.photo.height ? data.photo.width + " × " + data.photo.height + " px" : "",
@@ -706,6 +726,52 @@ const title = "PicPocket";
           detailStatus.textContent = "";
         } catch (error) { detailStatus.textContent = error instanceof Error ? error.message : "Betöltési hiba."; }
       }
+
+      function renderDetailCollections(selectedCollections) {
+        const selected = new Set(selectedCollections.map(item => item.id));
+        detailCollections.replaceChildren();
+        for (const collection of libraryCollections) {
+          const label = document.createElement("label"); label.className = "detail-collection-option";
+          const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = selected.has(collection.id);
+          checkbox.addEventListener("change", async () => {
+            const photo = galleryPhotos[currentPhotoIndex]; if (!photo) return;
+            checkbox.disabled = true; detailStatus.textContent = "Kollekció mentése…";
+            try {
+              const url = "/backend/api/collections/" + encodeURIComponent(collection.id) + "/photos";
+              const response = await fetch(url + (checkbox.checked ? "" : "/" + encodeURIComponent(photo.id)), {
+                method: checkbox.checked ? "POST" : "DELETE", credentials: "same-origin",
+                headers: checkbox.checked ? { "Content-Type": "application/json" } : undefined,
+                body: checkbox.checked ? JSON.stringify({ photoId: photo.id }) : undefined
+              });
+              const result = await response.json();
+              if (!response.ok || result.ok !== true) throw new Error(result.error || "A kollekció módosítása nem sikerült.");
+              detailStatus.textContent = "Kollekció mentve.";
+              await loadLibraryNavigation();
+            } catch (error) {
+              checkbox.checked = !checkbox.checked;
+              detailStatus.textContent = error instanceof Error ? error.message : "A kollekció módosítása nem sikerült.";
+            } finally { checkbox.disabled = false; }
+          });
+          const name = document.createElement("span"); name.textContent = collection.title;
+          label.append(checkbox, name); detailCollections.append(label);
+        }
+      }
+      detailCategory.addEventListener("change", async () => {
+        const photo = galleryPhotos[currentPhotoIndex]; if (!photo) return;
+        detailCategory.disabled = true; detailStatus.textContent = "Kategória mentése…";
+        try {
+          const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id) + "/category", {
+            method: "PATCH", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ categoryId: detailCategory.value || null })
+          });
+          const result = await response.json();
+          if (!response.ok || result.ok !== true) throw new Error(result.error || "A kategória mentése nem sikerült.");
+          detailStatus.textContent = "Kategória mentve.";
+          await loadGallery(activeSearch);
+        } catch (error) { detailStatus.textContent = error instanceof Error ? error.message : "A kategória mentése nem sikerült."; }
+        finally { detailCategory.disabled = false; }
+      });
 
       function closePhoto() {
         photoDetail.hidden = true;
