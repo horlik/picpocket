@@ -213,6 +213,7 @@ app.post("/api/photos", async (c) => {
   }
 
   const entry = formData.get("file") as unknown;
+  const thumbnailEntry = formData.get("thumbnail") as unknown;
   if (
     !entry ||
     typeof entry !== "object" ||
@@ -226,6 +227,11 @@ app.post("/api/photos", async (c) => {
     return c.json({ ok: false, error: "Nem található feltöltendő fájl." }, 400);
   }
   const file = entry as { name: string; size: number; arrayBuffer: () => Promise<ArrayBuffer> };
+  const thumbnailFile = thumbnailEntry && typeof thumbnailEntry === "object" &&
+    "size" in thumbnailEntry && "arrayBuffer" in thumbnailEntry &&
+    typeof thumbnailEntry.size === "number" && typeof thumbnailEntry.arrayBuffer === "function"
+    ? thumbnailEntry as { size: number; arrayBuffer: () => Promise<ArrayBuffer> }
+    : null;
   if (file.size < 1 || file.size > 25 * 1024 * 1024) {
     return c.json({ ok: false, error: "A JPG mérete legfeljebb 25 MB lehet." }, 413);
   }
@@ -234,6 +240,13 @@ app.post("/api/photos", async (c) => {
   const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (!isJpeg) {
     return c.json({ ok: false, error: "Csak érvényes JPEG-fájl tölthető fel." }, 415);
+  }
+  let thumbnailBytes: Uint8Array | null = null;
+  if (thumbnailFile && thumbnailFile.size > 0 && thumbnailFile.size <= 2 * 1024 * 1024) {
+    const candidate = new Uint8Array(await thumbnailFile.arrayBuffer());
+    if (candidate.length >= 3 && candidate[0] === 0xff && candidate[1] === 0xd8 && candidate[2] === 0xff) {
+      thumbnailBytes = candidate;
+    }
   }
 
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -254,19 +267,27 @@ app.post("/api/photos", async (c) => {
       httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=0, no-store" },
       customMetadata: { photoId: id, originalFilename: safeFilename, sha256 }
     });
+    const thumbnailKey = thumbnailBytes ? `thumbnail/owner/${id}.jpg` : null;
+    if (thumbnailBytes && thumbnailKey) {
+      await c.env.BUCKET.put(thumbnailKey, thumbnailBytes, {
+        httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=86400" },
+        customMetadata: { photoId: id, variant: "thumbnail" }
+      });
+    }
 
     try {
       await c.env.DB.batch([
         c.env.DB.prepare(
-          `INSERT INTO photos (id, user_id, object_key, original_filename, sha256, mime_type, file_size, processing_status)
-           VALUES (?, 'owner', ?, ?, ?, 'image/jpeg', ?, 'ready')`
-        ).bind(id, objectKey, safeFilename, sha256, bytes.byteLength),
+          `INSERT INTO photos (id, user_id, object_key, thumbnail_object_key, original_filename, sha256, mime_type, file_size, processing_status)
+           VALUES (?, 'owner', ?, ?, ?, ?, 'image/jpeg', ?, 'ready')`
+        ).bind(id, objectKey, thumbnailKey, safeFilename, sha256, bytes.byteLength),
         c.env.DB.prepare(
           "INSERT INTO collection_photos (collection_id, photo_id) VALUES ('inbox', ?)"
         ).bind(id)
       ]);
     } catch (error) {
       await c.env.BUCKET.delete(objectKey);
+      if (thumbnailKey) await c.env.BUCKET.delete(thumbnailKey);
       throw error;
     }
 
@@ -280,6 +301,28 @@ app.post("/api/photos", async (c) => {
 });
 
 // Private image delivery. The route is protected by the /api/* session middleware.
+app.get("/api/photos/:id/thumbnail", async (c) => {
+  try {
+    const photo = await c.env.DB.prepare(
+      "SELECT COALESCE(thumbnail_object_key, object_key) AS object_key FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(c.req.param("id")).first<{ object_key: string }>();
+    if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+    const object = await c.env.BUCKET.get(photo.object_key);
+    if (!object) return c.json({ ok: false, error: "Az előnézeti kép nem található." }, 404);
+    return new Response(object.body, {
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(object.size),
+        "Cache-Control": "private, max-age=86400",
+        "X-Content-Type-Options": "nosniff"
+      }
+    });
+  } catch {
+    return c.json({ ok: false, error: "Az előnézeti kép nem tölthető be." }, 503);
+  }
+});
+
+// Original image delivery.
 app.get("/api/photos/:id/content", async (c) => {
   try {
     const photo = await c.env.DB.prepare(
