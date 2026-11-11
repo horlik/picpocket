@@ -513,7 +513,7 @@ app.get("/api/gallery", async (c) => {
     const sql = `SELECT p.id, p.original_filename AS filename, p.title, p.description, p.rating,
                         p.width, p.height, p.taken_at, p.uploaded_at, p.processing_status,
                         p.camera_make, p.camera_model, p.lens_model, p.focal_length,
-                        p.aperture, p.shutter_speed, p.iso
+                        p.aperture, p.shutter_speed, p.iso, p.flag_status, p.color_label
                  FROM photos p WHERE ${conditions.join(" AND ")}
                  ORDER BY COALESCE(p.taken_at, p.uploaded_at) DESC LIMIT 200`;
     const result = await c.env.DB.prepare(sql).bind(...bindings).all();
@@ -530,7 +530,8 @@ app.get("/api/photos/:id", async (c) => {
     const photo = await c.env.DB.prepare(
       `SELECT id, object_key, original_filename AS filename, title, description, rating,
               width, height, taken_at, uploaded_at, exif_json,
-              camera_make, camera_model, lens_model, focal_length, aperture, shutter_speed, iso
+              camera_make, camera_model, lens_model, focal_length, aperture, shutter_speed, iso,
+              flag_status, color_label
        FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL`
     ).bind(c.req.param("id")).first<{
       id: string; object_key: string; exif_json: string | null;
@@ -640,6 +641,30 @@ app.patch("/api/photos/:id/rating", async (c) => {
     return c.json({ ok: true });
   } catch {
     return c.json({ ok: false, error: "Az értékelés mentése nem sikerült." }, 503);
+  }
+});
+
+// Update Lightroom-compatible pick/reject flag and color label independently.
+app.patch("/api/photos/:id/labels", async (c) => {
+  let body: { flagStatus?: unknown; colorLabel?: unknown };
+  try { body = await c.req.json(); }
+  catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
+  const flagStatus = body.flagStatus;
+  const colorLabel = body.colorLabel;
+  const validFlags = ["none", "picked", "rejected"];
+  const validColors = ["none", "red", "yellow", "green", "blue", "purple"];
+  if (typeof flagStatus !== "string" || !validFlags.includes(flagStatus) ||
+      typeof colorLabel !== "string" || !validColors.includes(colorLabel)) {
+    return c.json({ ok: false, error: "Érvénytelen jelölés vagy színcímke." }, 400);
+  }
+  try {
+    const result = await c.env.DB.prepare(
+      "UPDATE photos SET flag_status = ?, color_label = ? WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(flagStatus, colorLabel, c.req.param("id")).run();
+    if (!result.meta.changes) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A jelölések mentése nem sikerült." }, 503);
   }
 });
 
