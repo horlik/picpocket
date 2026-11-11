@@ -46,3 +46,14 @@ export interface PhotoSidecar {
     indexed_at?: string;
   };
 }
+
+export interface PhotoCollection {
+  id: string;
+  title: string;
+  description: string;
+  parent_id: string | null;
+  is_system: boolean | number;
+  created_at: string;
+  updated_at: string;
+  photo_count?: number;
+}
