@@ -46,9 +46,19 @@ const title = "PicPocket";
       .empty-mark { width: 54px; height: 54px; margin: 0 auto 22px; border: 1px solid #444; border-radius: 15px; display: grid; place-items: center; color: #999; font-size: 24px; }
       .empty h3 { margin: 0 0 10px; font-size: 20px; }
       .empty p { margin: 0; font-size: 14px; }
+      .category-panel { margin-top: 28px; padding: 22px; border: 1px solid #292929; border-radius: 14px; }
+      .category-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; }
+      .category-head h3 { margin: 0; font-size: 17px; }
+      .category-form { display: flex; gap: 10px; margin: 0 0 16px; }
+      .category-form input { max-width: 320px; }
+      .category-list { display: grid; gap: 8px; }
+      .category-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; background: #191919; border-radius: 8px; }
+      .category-actions { display: flex; gap: 8px; }
+      .category-actions button { padding: 7px 10px; font-size: 12px; }
+      .category-status { min-height: 20px; color: #999; font-size: 12px; }
       .notice { margin-top: 20px; padding: 14px 16px; border-radius: 9px; background: #1b1b1b; color: #999; font-size: 12px; line-height: 1.6; }
       footer { color: #555; font-size: 11px; margin-top: 52px; }
-      @media (max-width: 640px) { header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; } .search { width: 100%; } .empty { min-height: 320px; } }
+      @media (max-width: 640px) { .category-form { flex-direction: column; } .category-form input { max-width: none; } .category-head { align-items: flex-start; } .category-item { align-items: flex-start; flex-direction: column; } header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; } .search { width: 100%; } .empty { min-height: 320px; } }
     </style>
   </head>
   <body>
@@ -93,6 +103,21 @@ const title = "PicPocket";
             <p class="muted">A galéria készen áll. A képfeltöltés a privát objektumtároló beállítása után lesz elérhető.</p>
           </div>
         </section>
+        <section class="category-panel" aria-labelledby="category-title">
+          <div class="category-head">
+            <div>
+              <div class="eyebrow">Rendszerezés</div>
+              <h3 id="category-title">Kategóriák</h3>
+            </div>
+            <span class="muted" id="category-count"></span>
+          </div>
+          <form class="category-form" id="category-form">
+            <input id="category-name" type="text" maxlength="80" placeholder="Új kategória neve (pl. Tajkepek)" aria-label="Új kategória neve" required />
+            <button class="button" type="submit" id="category-submit">Hozzáadás</button>
+          </form>
+          <div class="category-list" id="category-list"></div>
+          <div class="category-status" id="category-status" role="status" aria-live="polite"></div>
+        </section>
         <div class="notice">A galéria jelenleg a képek metaadatait kezeli. A tényleges képtárolás és feltöltés még nincs bekapcsolva.</div>
         <div id="gallery-status" class="muted" role="status" aria-live="polite"></div>
         <footer>PicPocket · Private by design</footer>
@@ -108,12 +133,18 @@ const title = "PicPocket";
       const message = document.querySelector("#message");
       const logout = document.querySelector("#logout");
       const galleryStatus = document.querySelector("#gallery-status");
+      const categoryForm = document.querySelector("#category-form");
+      const categoryName = document.querySelector("#category-name");
+      const categorySubmit = document.querySelector("#category-submit");
+      const categoryList = document.querySelector("#category-list");
+      const categoryStatus = document.querySelector("#category-status");
+      const categoryCount = document.querySelector("#category-count");
 
       function setAuthenticated(value) {
         loginView.hidden = value;
         appView.hidden = !value;
         message.textContent = "";
-        if (value) loadGallery();
+        if (value) { loadGallery(); loadCategories(); }
       }
 
       async function loadGallery() {
@@ -129,6 +160,115 @@ const title = "PicPocket";
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
         }
       }
+
+      async function loadCategories() {
+        categoryStatus.textContent = "Kategóriák betöltése…";
+        try {
+          const response = await fetch("/backend/api/categories", { credentials: "same-origin" });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error("A kategóriák nem tölthetők be.");
+          renderCategories(data.categories || []);
+          categoryStatus.textContent = "";
+        } catch {
+          categoryStatus.textContent = "A kategóriák jelenleg nem érhetők el.";
+        }
+      }
+
+      function renderCategories(categories) {
+        categoryList.replaceChildren();
+        categoryCount.textContent = categories.length + " kategória";
+        if (!categories.length) {
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = "Még nincs kategória.";
+          categoryList.append(empty);
+          return;
+        }
+        for (const category of categories) {
+          const item = document.createElement("div");
+          item.className = "category-item";
+          const name = document.createElement("span");
+          name.textContent = category.name;
+          const actions = document.createElement("div");
+          actions.className = "category-actions";
+          const rename = document.createElement("button");
+          rename.className = "button secondary";
+          rename.type = "button";
+          rename.textContent = "Átnevezés";
+          rename.addEventListener("click", async () => {
+            const nextName = window.prompt("Új kategórianév:", category.name);
+            if (nextName === null || !nextName.trim()) return;
+            await saveCategoryName(category.id, nextName.trim());
+          });
+          const remove = document.createElement("button");
+          remove.className = "button secondary";
+          remove.type = "button";
+          remove.textContent = "Törlés";
+          remove.addEventListener("click", async () => {
+            if (!window.confirm('Biztosan törlöd ezt a kategóriát: "' + category.name + '"? A fotók nem törlődnek.')) return;
+            await deleteCategory(category.id);
+          });
+          actions.append(rename, remove);
+          item.append(name, actions);
+          categoryList.append(item);
+        }
+      }
+
+      async function saveCategoryName(id, name) {
+        categoryStatus.textContent = "Mentés…";
+        try {
+          const response = await fetch("/backend/api/categories/" + encodeURIComponent(id), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ name })
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A módosítás nem sikerült.");
+          await loadCategories();
+        } catch (error) {
+          categoryStatus.textContent = error instanceof Error ? error.message : "A módosítás nem sikerült.";
+        }
+      }
+
+      async function deleteCategory(id) {
+        categoryStatus.textContent = "Törlés…";
+        try {
+          const response = await fetch("/backend/api/categories/" + encodeURIComponent(id), {
+            method: "DELETE",
+            credentials: "same-origin"
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A törlés nem sikerült.");
+          await loadCategories();
+        } catch (error) {
+          categoryStatus.textContent = error instanceof Error ? error.message : "A törlés nem sikerült.";
+        }
+      }
+
+      categoryForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const name = categoryName.value.trim();
+        if (!name) return;
+        categorySubmit.disabled = true;
+        categoryStatus.textContent = "Mentés…";
+        try {
+          const response = await fetch("/backend/api/categories", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ name })
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A kategória létrehozása nem sikerült.");
+          categoryName.value = "";
+          await loadCategories();
+        } catch (error) {
+          categoryStatus.textContent = error instanceof Error ? error.message : "A kategória létrehozása nem sikerült.";
+        } finally {
+          categorySubmit.disabled = false;
+        }
+      });
 
       async function checkSession() {
         try {
