@@ -487,23 +487,33 @@ app.get("/api/photos/:id/content", async (c) => {
 // Private gallery metadata endpoint.
 app.get("/api/gallery", async (c) => {
   try {
-    const result = await c.env.DB.prepare(
-      `SELECT id, original_filename AS filename, title, description, rating,
-              width, height, taken_at, uploaded_at, processing_status
-       FROM photos
-       WHERE deleted_at IS NULL
-       ORDER BY COALESCE(taken_at, uploaded_at) DESC
-       LIMIT 100`
-    ).all();
-
-    return c.json({
-      ok: true,
-      photos: result.results ?? [],
-      limit: 100,
-      storageReady: true
-    });
+    const rawSearch = (c.req.query("q") ?? "").trim().slice(0, 160);
+    const terms = rawSearch.split(/\s+/).filter(Boolean).slice(0, 8);
+    const conditions = ["p.user_id = 'owner'", "p.deleted_at IS NULL"];
+    const bindings: string[] = [];
+    for (const term of terms) {
+      const pattern = "%" + term + "%";
+      conditions.push(`(
+        p.original_filename LIKE ? OR p.title LIKE ? OR p.description LIKE ?
+        OR p.camera_make LIKE ? OR p.camera_model LIKE ? OR p.lens_model LIKE ?
+        OR CAST(p.focal_length AS TEXT) LIKE ? OR CAST(p.aperture AS TEXT) LIKE ?
+        OR CAST(p.shutter_speed AS TEXT) LIKE ? OR CAST(p.iso AS TEXT) LIKE ?
+        OR EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id = p.id AND t.name LIKE ?)
+        OR EXISTS (SELECT 1 FROM collection_photos cp JOIN collections col ON col.id = cp.collection_id WHERE cp.photo_id = p.id AND col.title LIKE ?)
+        OR EXISTS (SELECT 1 FROM categories cat WHERE cat.id = p.category_id AND cat.name LIKE ?)
+      )`);
+      bindings.push(...Array(13).fill(pattern));
+    }
+    const sql = `SELECT p.id, p.original_filename AS filename, p.title, p.description, p.rating,
+                        p.width, p.height, p.taken_at, p.uploaded_at, p.processing_status,
+                        p.camera_make, p.camera_model, p.lens_model, p.focal_length,
+                        p.aperture, p.shutter_speed, p.iso
+                 FROM photos p WHERE ${conditions.join(" AND ")}
+                 ORDER BY COALESCE(p.taken_at, p.uploaded_at) DESC LIMIT 200`;
+    const result = await c.env.DB.prepare(sql).bind(...bindings).all();
+    return c.json({ ok: true, photos: result.results ?? [], limit: 200, query: rawSearch, storageReady: true });
   } catch {
-    return c.json({ ok: false, error: "Gallery is temporarily unavailable" }, 503);
+    return c.json({ ok: false, error: "A galéria keresése nem sikerült." }, 503);
   }
 });
 
