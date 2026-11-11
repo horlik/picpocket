@@ -21,14 +21,14 @@ PicPocket is a private archive for finished JPG photographs. It is not intended 
 - Upload validation and duplicate detection using SHA-256.
 - EXIF extraction and preservation of relevant metadata.
 - Responsive gallery with image detail view.
-- Title, description, category, tags, and star rating.
+- Title, description, category, tags, and star rating.\n- Every uploaded photo belongs to at least one collection. New photos enter the protected system collection “Beérkezett”.\n- Collections support nesting; deleting a collection moves its photos to “Beérkezett” first.
 - Original JPG download.
 - JSON sidecar export.
 - Basic archive metadata/database export.
 
 ## Later milestones
 
-- Collections and smart collections.
+- Smart collections and advanced collection rules.
 - Non-destructive crop presets and generated derivatives.
 - Password-protected, revocable share links with optional expiry.
 - Semantic AI search and image descriptions.
