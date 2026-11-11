@@ -69,8 +69,14 @@ const title = "PicPocket";
       .photo-label-controls { display: flex; align-items: center; gap: 9px; margin: 4px 0 14px; }
       .photo-label-controls button { display: inline-grid; place-items: center; min-width: 27px; height: 27px; padding: 3px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #aaa; cursor: pointer; font-size: 19px; }
       .photo-label-controls button.selected:not(.color-label-dot) { border-color: #aaa; background: #292929; }
-      .photo-label-controls .color-label-dot { width: 14px; height: 14px; min-width: 14px; border-radius: 50%; padding: 0; }
-      .photo-label-controls .color-label-dot.selected { outline: 2px solid #ddd; outline-offset: 3px; border-color: transparent; background-clip: padding-box; }
+      .photo-label-controls .color-label-dot { width: 24px; height: 24px; min-width: 24px; border-radius: 50%; padding: 0; }
+      .photo-label-controls .color-label-dot.selected { outline: 2px solid #ddd; outline-offset: 2px; border-color: transparent; }
+      .photo-label-controls .color-swatch { display: block; width: 14px; height: 14px; border-radius: 50%; }
+      .photo-label-controls .color-swatch.red { background: #e05252; }
+      .photo-label-controls .color-swatch.yellow { background: #e4c34d; }
+      .photo-label-controls .color-swatch.green { background: #54a66a; }
+      .photo-label-controls .color-swatch.blue { background: #528bd7; }
+      .photo-label-controls .color-swatch.purple { background: #a477d5; }
       :global(.photo-card .photo-card-title) { display: flex; align-items: center; min-height: 34px; padding: 0 10px; color: #bbb; font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #191919; }
       :global(.photo-card-actions) { display: flex; justify-content: flex-end; padding: 0; }
       @media (max-width: 640px) {
@@ -209,11 +215,11 @@ const title = "PicPocket";
               </div>
               <label>Color label</label>
               <div class="photo-label-controls" id="detail-color-controls" aria-label="Színcímke">
-                <button type="button" data-color="red" class="color-label-dot red" title="Piros" aria-label="Piros"></button>
-                <button type="button" data-color="yellow" class="color-label-dot yellow" title="Sárga" aria-label="Sárga"></button>
-                <button type="button" data-color="green" class="color-label-dot green" title="Zöld" aria-label="Zöld"></button>
-                <button type="button" data-color="blue" class="color-label-dot blue" title="Kék" aria-label="Kék"></button>
-                <button type="button" data-color="purple" class="color-label-dot purple" title="Lila" aria-label="Lila"></button>
+                <button type="button" data-color="red" class="color-label-dot" title="Piros" aria-label="Piros"><span class="color-swatch red"></span></button>
+                <button type="button" data-color="yellow" class="color-label-dot" title="Sárga" aria-label="Sárga"><span class="color-swatch yellow"></span></button>
+                <button type="button" data-color="green" class="color-label-dot" title="Zöld" aria-label="Zöld"><span class="color-swatch green"></span></button>
+                <button type="button" data-color="blue" class="color-label-dot" title="Kék" aria-label="Kék"><span class="color-swatch blue"></span></button>
+                <button type="button" data-color="purple" class="color-label-dot" title="Lila" aria-label="Lila"><span class="color-swatch purple"></span></button>
                 <button type="button" data-color="none" title="Színcímke törlése" aria-label="Színcímke törlése">○</button>
               </div>
               <label for="detail-tags">Címkék (vesszővel elválasztva)</label><input id="detail-tags" maxlength="1300" type="text" placeholder="pl. Vác, építészet, este" disabled />
