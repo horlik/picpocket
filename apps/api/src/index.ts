@@ -318,4 +318,193 @@ app.delete("/api/categories/:id", async (c) => {
   }
 });
 
+
+// Collection management. Every uploaded photo will be assigned to at least one collection.
+async function ensureInboxCollection(db: D1Database): Promise<void> {
+  await ensureOwner(db);
+  await db.prepare(
+    `INSERT OR IGNORE INTO collections (id, user_id, title, description, is_system)
+     VALUES ('inbox', 'owner', 'Beérkezett', 'Automatikus gyűjtőhely az új fotóknak.', 1)`
+  ).run();
+}
+
+app.get("/api/collections", async (c) => {
+  try {
+    await ensureInboxCollection(c.env.DB);
+    const result = await c.env.DB.prepare(
+      `SELECT c.id, c.title, c.description, c.parent_id, c.is_system,
+              c.created_at, c.updated_at, COUNT(cp.photo_id) AS photo_count
+       FROM collections c
+       LEFT JOIN collection_photos cp ON cp.collection_id = c.id
+       WHERE c.user_id = 'owner'
+       GROUP BY c.id
+       ORDER BY c.is_system DESC, c.title COLLATE NOCASE ASC`
+    ).all();
+    return c.json({ ok: true, collections: result.results ?? [] });
+  } catch {
+    return c.json({ ok: false, error: "Collections are temporarily unavailable" }, 503);
+  }
+});
+
+app.post("/api/collections", async (c) => {
+  let body: { title?: unknown; description?: unknown; parentId?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "Invalid request" }, 400);
+  }
+
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  const parentId = typeof body.parentId === "string" && body.parentId ? body.parentId : null;
+  if (!title || title.length > 100 || description.length > 500) {
+    return c.json({ ok: false, error: "A kollekció neve 1–100 karakter lehet." }, 400);
+  }
+
+  try {
+    await ensureInboxCollection(c.env.DB);
+    if (parentId) {
+      const parent = await c.env.DB.prepare(
+        "SELECT id FROM collections WHERE id = ? AND user_id = 'owner'"
+      ).bind(parentId).first();
+      if (!parent) return c.json({ ok: false, error: "A szülőkollekció nem található." }, 404);
+    }
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      "INSERT INTO collections (id, user_id, title, description, parent_id) VALUES (?, 'owner', ?, ?, ?)"
+    ).bind(id, title, description, parentId).run();
+    const collection = await c.env.DB.prepare(
+      "SELECT id, title, description, parent_id, is_system, created_at, updated_at FROM collections WHERE id = ?"
+    ).bind(id).first();
+    return c.json({ ok: true, collection }, 201);
+  } catch {
+    return c.json({ ok: false, error: "A kollekció létrehozása nem sikerült." }, 409);
+  }
+});
+
+app.patch("/api/collections/:id", async (c) => {
+  let body: { title?: unknown; description?: unknown; parentId?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "Invalid request" }, 400);
+  }
+
+  const id = c.req.param("id");
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  const parentId = typeof body.parentId === "string" && body.parentId ? body.parentId : null;
+  if (!title || title.length > 100 || description.length > 500) {
+    return c.json({ ok: false, error: "A kollekció neve 1–100 karakter lehet." }, 400);
+  }
+
+  try {
+    await ensureInboxCollection(c.env.DB);
+    const current = await c.env.DB.prepare(
+      "SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'"
+    ).bind(id).first<{ id: string; is_system: number }>();
+    if (!current) return c.json({ ok: false, error: "A kollekció nem található." }, 404);
+    if (current.is_system) return c.json({ ok: false, error: "A rendszerkollekció nem nevezhető át és nem rendezhető át." }, 403);
+    if (parentId === id) return c.json({ ok: false, error: "A kollekció nem lehet saját maga szülője." }, 400);
+    if (parentId) {
+      const parent = await c.env.DB.prepare(
+        "SELECT id FROM collections WHERE id = ? AND user_id = 'owner'"
+      ).bind(parentId).first();
+      if (!parent) return c.json({ ok: false, error: "A szülőkollekció nem található." }, 404);
+      const cycle = await c.env.DB.prepare(
+        `WITH RECURSIVE descendants(id) AS (
+           SELECT id FROM collections WHERE parent_id = ?
+           UNION ALL
+           SELECT c.id FROM collections c JOIN descendants d ON c.parent_id = d.id
+         ) SELECT id FROM descendants WHERE id = ? LIMIT 1`
+      ).bind(id, parentId).first();
+      if (cycle) return c.json({ ok: false, error: "A kollekció nem helyezhető saját leszármazottja alá." }, 400);
+    }
+
+    await c.env.DB.prepare(
+      "UPDATE collections SET title = ?, description = ?, parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND user_id = 'owner'"
+    ).bind(title, description, parentId, id).run();
+    const collection = await c.env.DB.prepare(
+      "SELECT id, title, description, parent_id, is_system, created_at, updated_at FROM collections WHERE id = ?"
+    ).bind(id).first();
+    return c.json({ ok: true, collection });
+  } catch {
+    return c.json({ ok: false, error: "A kollekció módosítása nem sikerült." }, 409);
+  }
+});
+
+app.delete("/api/collections/:id", async (c) => {
+  const id = c.req.param("id");
+  try {
+    await ensureInboxCollection(c.env.DB);
+    const collection = await c.env.DB.prepare(
+      "SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'"
+    ).bind(id).first<{ id: string; is_system: number }>();
+    if (!collection) return c.json({ ok: false, error: "A kollekció nem található." }, 404);
+    if (collection.is_system) return c.json({ ok: false, error: "A Beérkezett kollekció nem törölhető." }, 403);
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
+         SELECT 'inbox', photo_id FROM collection_photos WHERE collection_id = ?`
+      ).bind(id),
+      c.env.DB.prepare("DELETE FROM collections WHERE id = ? AND user_id = 'owner'").bind(id)
+    ]);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A kollekció törlése nem sikerült." }, 503);
+  }
+});
+
+app.post("/api/collections/:id/photos", async (c) => {
+  let body: { photoId?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "Invalid request" }, 400);
+  }
+  const photoId = typeof body.photoId === "string" ? body.photoId : "";
+  const collectionId = c.req.param("id");
+  if (!photoId) return c.json({ ok: false, error: "Hiányzó fotóazonosító." }, 400);
+
+  try {
+    await ensureInboxCollection(c.env.DB);
+    const [collection, photo] = await Promise.all([
+      c.env.DB.prepare("SELECT id FROM collections WHERE id = ? AND user_id = 'owner'").bind(collectionId).first(),
+      c.env.DB.prepare("SELECT id FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL").bind(photoId).first()
+    ]);
+    if (!collection || !photo) return c.json({ ok: false, error: "A kollekció vagy a fotó nem található." }, 404);
+    await c.env.DB.prepare(
+      "INSERT OR IGNORE INTO collection_photos (collection_id, photo_id) VALUES (?, ?)"
+    ).bind(collectionId, photoId).run();
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A fotó hozzárendelése nem sikerült." }, 503);
+  }
+});
+
+app.delete("/api/collections/:id/photos/:photoId", async (c) => {
+  const collectionId = c.req.param("id");
+  const photoId = c.req.param("photoId");
+  try {
+    await ensureInboxCollection(c.env.DB);
+    const collection = await c.env.DB.prepare(
+      "SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'"
+    ).bind(collectionId).first<{ id: string; is_system: number }>();
+    if (!collection) return c.json({ ok: false, error: "A kollekció nem található." }, 404);
+    if (collection.is_system) {
+      const other = await c.env.DB.prepare(
+        "SELECT collection_id FROM collection_photos WHERE photo_id = ? AND collection_id <> 'inbox' LIMIT 1"
+      ).bind(photoId).first();
+      if (!other) return c.json({ ok: false, error: "A fotónak legalább egy kollekcióban kell maradnia." }, 409);
+    }
+    await c.env.DB.prepare(
+      "DELETE FROM collection_photos WHERE collection_id = ? AND photo_id = ?"
+    ).bind(collectionId, photoId).run();
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A fotó eltávolítása nem sikerült." }, 503);
+  }
+});
+
 export default app;
