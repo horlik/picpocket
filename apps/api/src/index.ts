@@ -492,7 +492,10 @@ app.get("/api/gallery", async (c) => {
     const ratingTerms = allTerms.filter((term) => /^star[0-5]$/i.test(term));
     const flagTerms = allTerms.filter((term) => /^(picked|rejected|unflagged)$/i.test(term));
     const colorTerms = allTerms.filter((term) => /^color(red|yellow|green|blue|purple|none)$/i.test(term));
-    const specialTerms = new Set([...ratingTerms, ...flagTerms, ...colorTerms]);
+    const dateTerms = allTerms.filter((term) => /^(?:date:)?\\d{4}-\\d{2}-\\d{2}$/i.test(term));
+    const monthTerms = allTerms.filter((term) => /^month:\\d{4}-\\d{2}$/i.test(term));
+    const yearTerms = allTerms.filter((term) => /^year:\\d{4}$/i.test(term));
+    const specialTerms = new Set([...ratingTerms, ...flagTerms, ...colorTerms, ...dateTerms, ...monthTerms, ...yearTerms]);
     const terms = allTerms.filter((term) => !specialTerms.has(term));
     const conditions = ["p.user_id = 'owner'", "p.deleted_at IS NULL"];
     const bindings: (string | number)[] = [];
@@ -507,6 +510,19 @@ app.get("/api/gallery", async (c) => {
     for (const term of colorTerms) {
       conditions.push("p.color_label = ?");
       bindings.push(term.slice(5).toLowerCase());
+    }
+    for (const term of dateTerms) {
+      const date = term.replace(/^date:/i, "");
+      conditions.push("substr(p.taken_at, 1, 10) = ?");
+      bindings.push(date);
+    }
+    for (const term of monthTerms) {
+      conditions.push("substr(p.taken_at, 1, 7) = ?");
+      bindings.push(term.slice(6));
+    }
+    for (const term of yearTerms) {
+      conditions.push("substr(p.taken_at, 1, 4) = ?");
+      bindings.push(term.slice(5));
     }
     for (const term of terms) {
       const pattern = "%" + term + "%";
