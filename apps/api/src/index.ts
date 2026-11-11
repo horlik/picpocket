@@ -451,6 +451,74 @@ app.get("/api/gallery", async (c) => {
 });
 
 
+// Read and update private photo metadata, including user-managed tags.
+app.get("/api/photos/:id", async (c) => {
+  try {
+    const photo = await c.env.DB.prepare(
+      `SELECT id, original_filename AS filename, title, description, rating,
+              width, height, taken_at, uploaded_at
+       FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL`
+    ).bind(c.req.param("id")).first();
+    if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+    const tags = await c.env.DB.prepare(
+      `SELECT t.id, t.name FROM photo_tags pt
+       JOIN tags t ON t.id = pt.tag_id
+       WHERE pt.photo_id = ? ORDER BY t.name COLLATE NOCASE ASC`
+    ).bind(c.req.param("id")).all();
+    return c.json({ ok: true, photo, tags: tags.results ?? [] });
+  } catch {
+    return c.json({ ok: false, error: "A fotó adatai nem tölthetők be." }, 503);
+  }
+});
+
+app.patch("/api/photos/:id", async (c) => {
+  let body: { title?: unknown; description?: unknown; rating?: unknown; tags?: unknown };
+  try { body = await c.req.json(); }
+  catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
+
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  const rating = body.rating;
+  if (title.length > 200 || description.length > 5000 ||
+      typeof rating !== "number" || !Number.isInteger(rating) || rating < 0 || rating > 5 ||
+      !Array.isArray(body.tags) || body.tags.length > 30 ||
+      body.tags.some((tag) => typeof tag !== "string" || !tag.trim() || tag.trim().length > 40)) {
+    return c.json({ ok: false, error: "Ellenőrizd a címet, leírást, értékelést és címkéket." }, 400);
+  }
+
+  const photoId = c.req.param("id");
+  try {
+    const exists = await c.env.DB.prepare(
+      "SELECT id FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(photoId).first();
+    if (!exists) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+
+    await c.env.DB.prepare(
+      "UPDATE photos SET title = ?, description = ?, rating = ? WHERE id = ? AND user_id = 'owner'"
+    ).bind(title, description, rating, photoId).run();
+
+    await c.env.DB.prepare("DELETE FROM photo_tags WHERE photo_id = ? AND source = 'user'").bind(photoId).run();
+    const uniqueTags = [...new Set((body.tags as string[]).map((tag) => tag.trim()).filter(Boolean))];
+    for (const name of uniqueTags) {
+      const tagId = crypto.randomUUID();
+      await c.env.DB.prepare(
+        "INSERT OR IGNORE INTO tags (id, user_id, name) VALUES (?, 'owner', ?)"
+      ).bind(tagId, name).run();
+      const tag = await c.env.DB.prepare(
+        "SELECT id FROM tags WHERE user_id = 'owner' AND name = ?"
+      ).bind(name).first<{ id: string }>();
+      if (tag) {
+        await c.env.DB.prepare(
+          "INSERT OR IGNORE INTO photo_tags (photo_id, tag_id, source) VALUES (?, ?, 'user')"
+        ).bind(photoId, tag.id).run();
+      }
+    }
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A fotó adatainak mentése nem sikerült." }, 503);
+  }
+});
+
 // Category management. The current authentication model has one fixed owner account.
 app.get("/api/categories", async (c) => {
   try {
