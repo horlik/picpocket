@@ -10,11 +10,7 @@ const app = new Hono<{ Bindings: Bindings }>();
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const SESSION_COOKIE = "picpocket_session";
-const PBKDF2_ITERATIONS = 310_000;
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
+const PBKDF2_ITERATIONS = 100_000;
 
 function hexToBytes(hex: string): Uint8Array | null {
   if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) return null;
@@ -138,27 +134,17 @@ app.get("/health", (c) => c.json({
   service: "picpocket-api"
 }));
 
-// Confirms that the Worker can reach the configured D1 database.
 app.get("/health/db", async (c) => {
   try {
     const result = await c.env.DB.prepare(
       "SELECT COUNT(*) AS table_count FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
     ).first<{ table_count: number }>();
-
-    return c.json({
-      ok: true,
-      database: "connected",
-      tableCount: result?.table_count ?? 0
-    });
+    return c.json({ ok: true, database: "connected", tableCount: result?.table_count ?? 0 });
   } catch {
-    return c.json({
-      ok: false,
-      database: "unavailable"
-    }, 503);
+    return c.json({ ok: false, database: "unavailable" }, 503);
   }
 });
 
-// Password verification uses a PBKDF2 hash stored as a Worker secret.
 app.post("/auth/login", async (c) => {
   if (!c.env.AUTH_PASSWORD_HASH || !c.env.SESSION_SECRET) {
     return c.json({ ok: false, error: "Authentication is not configured" }, 503);
@@ -188,27 +174,19 @@ app.post("/auth/login", async (c) => {
 });
 
 app.post("/auth/logout", (c) => {
-  c.header(
-    "Set-Cookie",
-    `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`
-  );
+  c.header("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
   return c.json({ ok: true });
 });
 
 app.get("/auth/me", async (c) => {
   if (!c.env.SESSION_SECRET) return c.json({ authenticated: false }, 503);
   const token = getCookie(c.req.header("Cookie"), SESSION_COOKIE);
-  const authenticated = token
-    ? await verifySession(token, c.env.SESSION_SECRET)
-    : false;
+  const authenticated = token ? await verifySession(token, c.env.SESSION_SECRET) : false;
   return c.json({ authenticated });
 });
 
-// All private application API routes must live under /api/.
 app.use("/api/*", async (c, next) => {
-  if (!c.env.SESSION_SECRET) {
-    return c.json({ ok: false, error: "Authentication is not configured" }, 503);
-  }
+  if (!c.env.SESSION_SECRET) return c.json({ ok: false, error: "Authentication is not configured" }, 503);
   const token = getCookie(c.req.header("Cookie"), SESSION_COOKIE);
   if (!token || !(await verifySession(token, c.env.SESSION_SECRET))) {
     return c.json({ ok: false, error: "Unauthorized" }, 401);
