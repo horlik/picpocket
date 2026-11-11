@@ -1008,23 +1008,38 @@ app.post("/api/collections/:id/photos", async (c) => {
   try {
     await ensureInboxCollection(c.env.DB);
     const [collection, photo] = await Promise.all([
-      c.env.DB.prepare("SELECT id FROM collections WHERE id = ? AND user_id = 'owner'").bind(collectionId).first(),
+      c.env.DB.prepare("SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'").bind(collectionId).first<{ id: string; is_system: number }>(),
       c.env.DB.prepare("SELECT id FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL").bind(photoId).first()
     ]);
     if (!collection || !photo) return c.json({ ok: false, error: "A kollekció vagy a fotó nem található." }, 404);
-    const ancestors = await c.env.DB.prepare(
-      `WITH RECURSIVE parent_chain(id, parent_id) AS (
-         SELECT id, parent_id FROM collections WHERE id = ? AND user_id = 'owner'
-         UNION ALL
-         SELECT p.id, p.parent_id FROM collections p
-         JOIN parent_chain chain ON p.id = chain.parent_id
-       ) SELECT id FROM parent_chain`
-    ).bind(collectionId).all<{ id: string }>();
-    const memberships = (ancestors.results || []).map(item =>
-      c.env.DB.prepare("INSERT OR IGNORE INTO collection_photos (collection_id, photo_id) VALUES (?, ?)").bind(item.id, photoId)
-    );
-    memberships.push(c.env.DB.prepare("DELETE FROM collection_photos WHERE collection_id = 'inbox' AND photo_id = ?").bind(photoId));
-    await c.env.DB.batch(memberships);
+    if (collection.is_system) return c.json({ ok: false, error: "A Beérkezett kollekcióba nem lehet kézzel fotót rendelni." }, 400);
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        "INSERT OR IGNORE INTO collection_photo_assignments (collection_id, photo_id) VALUES (?, ?)"
+      ).bind(collectionId, photoId),
+      c.env.DB.prepare("DELETE FROM collection_photos WHERE photo_id = ?").bind(photoId),
+      c.env.DB.prepare(
+        `WITH RECURSIVE memberships(collection_id, photo_id) AS (
+           SELECT collection_id, photo_id FROM collection_photo_assignments WHERE photo_id = ?
+           UNION
+           SELECT parent.id, memberships.photo_id
+           FROM collections parent
+           JOIN memberships ON parent.id = (
+             SELECT parent_id FROM collections WHERE id = memberships.collection_id
+           )
+           WHERE parent.user_id = 'owner'
+         )
+         INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
+         SELECT collection_id, photo_id FROM memberships`
+      ).bind(photoId),
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
+         SELECT 'inbox', ? WHERE NOT EXISTS (
+           SELECT 1 FROM collection_photo_assignments WHERE photo_id = ?
+         )`
+      ).bind(photoId, photoId)
+    ]);
     return c.json({ ok: true });
   } catch {
     return c.json({ ok: false, error: "A fotó hozzárendelése nem sikerült." }, 503);
@@ -1040,24 +1055,50 @@ app.delete("/api/collections/:id/photos/:photoId", async (c) => {
       "SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'"
     ).bind(collectionId).first<{ id: string; is_system: number }>();
     if (!collection) return c.json({ ok: false, error: "A kollekció nem található." }, 404);
-    if (collection.is_system) {
-      const other = await c.env.DB.prepare(
-        "SELECT collection_id FROM collection_photos WHERE photo_id = ? AND collection_id <> 'inbox' LIMIT 1"
-      ).bind(photoId).first();
-      if (!other) return c.json({ ok: false, error: "A fotónak legalább egy kollekcióban kell maradnia." }, 409);
-    }
-    await c.env.DB.prepare(
-      "DELETE FROM collection_photos WHERE collection_id = ? AND photo_id = ?"
-    ).bind(collectionId, photoId).run();
 
-    const remaining = await c.env.DB.prepare(
-      "SELECT collection_id FROM collection_photos WHERE photo_id = ? LIMIT 1"
-    ).bind(photoId).first();
-    if (!remaining) {
-      await c.env.DB.prepare(
-        "INSERT OR IGNORE INTO collection_photos (collection_id, photo_id) VALUES ('inbox', ?)"
-      ).bind(photoId).run();
+    const assignment = await c.env.DB.prepare(
+      "SELECT collection_id FROM collection_photo_assignments WHERE collection_id = ? AND photo_id = ?"
+    ).bind(collectionId, photoId).first();
+    if (!assignment) return c.json({ ok: false, error: "A fotó nincs közvetlenül ehhez a kollekcióhoz rendelve." }, 404);
+
+    const otherAssignments = await c.env.DB.prepare(
+      "SELECT collection_id FROM collection_photo_assignments WHERE photo_id = ? AND collection_id <> ? LIMIT 1"
+    ).bind(photoId, collectionId).first();
+    if (!otherAssignments) {
+      const anyAssignment = await c.env.DB.prepare(
+        "SELECT collection_id FROM collection_photo_assignments WHERE photo_id = ? LIMIT 1"
+      ).bind(photoId).first();
+      if (collection.is_system || !anyAssignment) {
+        return c.json({ ok: false, error: "A fotónak legalább egy saját kollekcióban kell maradnia." }, 409);
+      }
     }
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        "DELETE FROM collection_photo_assignments WHERE collection_id = ? AND photo_id = ?"
+      ).bind(collectionId, photoId),
+      c.env.DB.prepare("DELETE FROM collection_photos WHERE photo_id = ?").bind(photoId),
+      c.env.DB.prepare(
+        `WITH RECURSIVE memberships(collection_id, photo_id) AS (
+           SELECT collection_id, photo_id FROM collection_photo_assignments WHERE photo_id = ?
+           UNION
+           SELECT parent.id, memberships.photo_id
+           FROM collections parent
+           JOIN memberships ON parent.id = (
+             SELECT parent_id FROM collections WHERE id = memberships.collection_id
+           )
+           WHERE parent.user_id = 'owner'
+         )
+         INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
+         SELECT collection_id, photo_id FROM memberships`
+      ).bind(photoId),
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
+         SELECT 'inbox', ? WHERE NOT EXISTS (
+           SELECT 1 FROM collection_photo_assignments WHERE photo_id = ?
+         )`
+      ).bind(photoId, photoId)
+    ]);
     return c.json({ ok: true });
   } catch {
     return c.json({ ok: false, error: "A fotó eltávolítása nem sikerült." }, 503);
