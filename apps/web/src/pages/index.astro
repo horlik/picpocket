@@ -41,7 +41,19 @@ const title = "PicPocket";
       h2 { margin: 8px 0 0; font-size: clamp(30px, 5vw, 42px); letter-spacing: -.05em; }
       .toolbar { display: flex; gap: 10px; }
       .search { width: min(260px, 35vw); }\n      .sort-select { width: min(230px, 28vw); padding: 10px 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #ddd; }
-      .library-nav { display: flex; flex-wrap: wrap; gap: 24px 36px; padding: 16px 0 4px; border-bottom: 1px solid #292929; }
+      .library-workspace { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 28px; align-items: start; margin-top: 26px; }
+      .library-sidebar { position: sticky; top: 18px; min-width: 0; max-height: calc(100vh - 36px); overflow-y: auto; padding: 18px 14px; border: 1px solid #292929; border-radius: 12px; background: #151515; }
+      .sidebar-section + .sidebar-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid #292929; }
+      .sidebar-section-title { margin: 0 0 12px; color: #888; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+      .sidebar-tree { display: grid; gap: 5px; }
+      .sidebar-tree .library-filter { display: flex; width: 100%; justify-content: flex-start; text-align: left; padding: 9px 10px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; }
+      .sidebar-tree .library-filter.active { border-color: #3b3b3b; background: #242424; }
+      .sidebar-folder summary { padding: 8px 9px; color: #bbb; font-size: 12px; cursor: pointer; border-radius: 6px; list-style-position: inside; }
+      .sidebar-folder summary:hover { background: #202020; }
+      .sidebar-folder-items { display: grid; gap: 3px; margin: 3px 0 8px 14px; padding-left: 9px; border-left: 1px solid #383838; }
+      .sidebar-mobile-head, .mobile-library-bar, .sidebar-backdrop { display: none; }
+      .library-content { min-width: 0; }
+
       .library-nav-group { min-width: 0; }
       .library-nav-heading { margin-bottom: 9px; color: #888; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
       .library-nav-items { display: flex; flex-wrap: wrap; gap: 7px; }
@@ -87,6 +99,16 @@ const title = "PicPocket";
       .photo-label-controls .color-swatch.purple { background: #a477d5; }
       :global(.photo-card .photo-card-title) { display: flex; align-items: center; min-height: 34px; padding: 0 10px; color: #bbb; font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #191919; }
       :global(.photo-card-actions) { display: flex; justify-content: flex-end; padding: 0; }
+      @media (max-width: 760px) {
+        .library-workspace { display: block; margin-top: 16px; }
+        .library-sidebar { position: fixed; z-index: 40; top: 0; bottom: 0; left: 0; width: min(320px, 86vw); max-height: none; height: 100dvh; border-radius: 0 14px 14px 0; transform: translateX(-105%); transition: transform .2s ease; padding: 18px 14px 28px; }
+        .library-sidebar.open { transform: translateX(0); }
+        .sidebar-mobile-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; color: #eee; }
+        .sidebar-close { border: 0; background: transparent; color: #ddd; font-size: 26px; }
+        .sidebar-backdrop { position: fixed; z-index: 39; inset: 0; background: rgba(0,0,0,.62); }
+        .sidebar-backdrop.open { display: block; }
+        .mobile-library-bar { display: flex; margin-bottom: 14px; }
+      }
       @media (max-width: 640px) {
         :global(.photo-grid) { display: block; columns: 2; column-gap: 10px; }
         :global(.photo-card) { display: inline-block; width: 100%; margin: 0 0 10px; break-inside: avoid; }
@@ -198,16 +220,15 @@ const title = "PicPocket";
             <button class="button secondary" id="upload-button" type="button">Feltöltés</button>
           </div>
         </div>
-        <section class="library-nav" aria-label="Kollekciók és kategóriák">
-          <div class="library-nav-group">
-            <div class="library-nav-heading">Kollekciók</div>
-            <div class="library-nav-items" id="gallery-collections"><button type="button" class="library-filter active" data-collection="">Összes fotó</button></div>
-          </div>
-          <div class="library-nav-group">
-            <div class="library-nav-heading">Kategóriák</div>
-            <div class="library-nav-items" id="gallery-categories"><button type="button" class="library-filter active" data-category="">Minden kategória</button></div>
-          </div>
-        </section>
+        <div class="library-workspace">
+          <aside class="library-sidebar" id="library-sidebar" aria-label="Archívum navigáció">
+            <div class="sidebar-mobile-head"><strong>Archívum</strong><button type="button" class="sidebar-close" id="sidebar-close" aria-label="Menü bezárása">×</button></div>
+            <section class="sidebar-section"><div class="sidebar-section-title">Kollekciók</div><div class="sidebar-tree" id="gallery-collections"><button type="button" class="library-filter active" data-collection="">Összes fotó</button></div></section>
+            <section class="sidebar-section"><div class="sidebar-section-title">Kategóriák</div><div class="sidebar-tree" id="gallery-categories"><button type="button" class="library-filter active" data-category="">Minden kategória</button></div></section>
+          </aside>
+          <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+          <div class="library-content">
+            <div class="mobile-library-bar"><button type="button" class="button secondary" id="sidebar-open">☰ Kollekciók és szűrők</button></div>
         <section class="empty" id="empty-state">
           <div class="empty-inner">
             <div class="empty-mark" aria-hidden="true">＋</div>
@@ -217,6 +238,8 @@ const title = "PicPocket";
         </section>
         <div class="photo-grid" id="photo-grid"></div>
         <div class="gallery-more-wrap" id="gallery-more-wrap" hidden><span class="muted" id="gallery-progress"></span><button class="button secondary" id="gallery-more" type="button">További fotók betöltése</button></div>
+          </div>
+        </div>
         <section class="photo-detail" id="photo-detail" role="dialog" aria-modal="true" aria-label="Fotó részletei" hidden>
           <div class="detail-stage">
             <div class="detail-toolbar"><span class="muted" id="detail-position"></span><button class="button secondary" id="detail-close" type="button">Bezárás ✕</button></div>
@@ -288,6 +311,19 @@ const title = "PicPocket";
       const logout = document.querySelector("#logout");
       const galleryStatus = document.querySelector("#gallery-status");
       const galleryCollections = document.querySelector("#gallery-collections");
+      const librarySidebar = document.querySelector("#library-sidebar");
+      const sidebarBackdrop = document.querySelector("#sidebar-backdrop");
+      const sidebarOpen = document.querySelector("#sidebar-open");
+      const sidebarClose = document.querySelector("#sidebar-close");
+      function setSidebarOpen(open) {
+        librarySidebar.classList.toggle("open", open);
+        sidebarBackdrop.classList.toggle("open", open);
+      }
+      sidebarOpen.addEventListener("click", () => setSidebarOpen(true));
+      sidebarClose.addEventListener("click", () => setSidebarOpen(false));
+      sidebarBackdrop.addEventListener("click", () => setSidebarOpen(false));
+      document.addEventListener("keydown", (event) => { if (event.key === "Escape") setSidebarOpen(false); });
+
       const galleryCategories = document.querySelector("#gallery-categories");
       let activeCollectionId = "";
       let activeCategoryId = "";
@@ -382,13 +418,25 @@ const title = "PicPocket";
           allCollections.dataset.collection = ""; allCollections.textContent = "Összes fotó";
           galleryCollections.append(allCollections);
           for (const folder of folderData.folders || []) {
-            const heading = document.createElement("div"); heading.className = "library-nav-heading"; heading.textContent = folder.title; galleryCollections.append(heading);
+            const details = document.createElement("details");
+            details.className = "sidebar-folder";
+            details.open = (collectionData.collections || []).some(item => item.folder_id === folder.id && item.id === activeCollectionId);
+            const summary = document.createElement("summary");
+            summary.textContent = folder.title;
+            const items = document.createElement("div");
+            items.className = "sidebar-folder-items";
             for (const collection of (collectionData.collections || []).filter(item => item.folder_id === folder.id)) {
+              const button = document.createElement("button"); button.type = "button"; button.className = "library-filter" + (activeCollectionId === collection.id ? " active" : ""); button.dataset.collection = collection.id; button.textContent = collection.title + " · " + (collection.photo_count || 0); items.append(button);
+            }
+            details.append(summary, items);
+            galleryCollections.append(details);
+          }
+          const unfiled = (collectionData.collections || []).filter(item => !item.folder_id);
+          if (unfiled.length) {
+            const heading = document.createElement("div"); heading.className = "sidebar-section-title"; heading.style.marginTop = "12px"; heading.textContent = "Mappán kívül"; galleryCollections.append(heading);
+            for (const collection of unfiled) {
               const button = document.createElement("button"); button.type = "button"; button.className = "library-filter" + (activeCollectionId === collection.id ? " active" : ""); button.dataset.collection = collection.id; button.textContent = collection.title + " · " + (collection.photo_count || 0); galleryCollections.append(button);
             }
-          }
-          for (const collection of (collectionData.collections || []).filter(item => !item.folder_id)) {
-            const button = document.createElement("button"); button.type = "button"; button.className = "library-filter" + (activeCollectionId === collection.id ? " active" : ""); button.dataset.collection = collection.id; button.textContent = collection.title + " · " + (collection.photo_count || 0); galleryCollections.append(button);
           }
           galleryCategories.replaceChildren();
           const allCategories = document.createElement("button");
