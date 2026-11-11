@@ -434,7 +434,8 @@ const title = "PicPocket";
           collectionSubmit.disabled = false;
         }
       });
-\n      async function checkSession() {
+
+      async function checkSession() {
         try {
           const response = await fetch("/backend/auth/me", { credentials: "same-origin" });
           const data = await response.json();
