@@ -212,10 +212,20 @@ app.post("/api/photos", async (c) => {
     return c.json({ ok: false, error: "Érvénytelen feltöltési kérés." }, 400);
   }
 
-  const file = formData.get("file");
-  if (!(file instanceof File)) {
+  const entry = formData.get("file") as unknown;
+  if (
+    !entry ||
+    typeof entry !== "object" ||
+    !("name" in entry) ||
+    !("size" in entry) ||
+    !("arrayBuffer" in entry) ||
+    typeof entry.name !== "string" ||
+    typeof entry.size !== "number" ||
+    typeof entry.arrayBuffer !== "function"
+  ) {
     return c.json({ ok: false, error: "Nem található feltöltendő fájl." }, 400);
   }
+  const file = entry as { name: string; size: number; arrayBuffer: () => Promise<ArrayBuffer> };
   if (file.size < 1 || file.size > 25 * 1024 * 1024) {
     return c.json({ ok: false, error: "A JPG mérete legfeljebb 25 MB lehet." }, 413);
   }
