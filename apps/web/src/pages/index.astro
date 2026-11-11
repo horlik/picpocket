@@ -111,6 +111,18 @@ const title = "PicPocket";
         </section>
         <div class="photo-grid" id="photo-grid"></div>
 
+        <section class="collection-panel" aria-labelledby="trash-title">
+          <div class="collection-head">
+            <div>
+              <div class="eyebrow">Törölt fotók</div>
+              <h3 id="trash-title">Lomtár</h3>
+            </div>
+            <button class="button secondary" id="trash-refresh" type="button">Frissítés</button>
+          </div>
+          <div class="muted" id="trash-status" role="status" aria-live="polite">A lomtár betöltése…</div>
+          <div class="photo-grid" id="trash-grid"></div>
+        </section>
+
         <section class="collection-panel" aria-labelledby="collection-title">
           <div class="collection-head">
             <div>
@@ -160,6 +172,9 @@ const title = "PicPocket";
       const logout = document.querySelector("#logout");
       const galleryStatus = document.querySelector("#gallery-status");
       const photoGrid = document.querySelector("#photo-grid");
+      const trashGrid = document.querySelector("#trash-grid");
+      const trashStatus = document.querySelector("#trash-status");
+      const trashRefresh = document.querySelector("#trash-refresh");
       const photoFiles = document.querySelector("#photo-files");
       const uploadButton = document.querySelector("#upload-button");
       const emptyState = document.querySelector("#empty-state");
@@ -182,7 +197,7 @@ const title = "PicPocket";
         loginView.hidden = value;
         appView.hidden = !value;
         message.textContent = "";
-        if (value) { loadGallery(); loadCategories(); loadCollections(); }
+        if (value) { loadGallery(); loadTrash(); loadCategories(); loadCollections(); }
       }
 
       async function loadGallery() {
@@ -202,7 +217,29 @@ const title = "PicPocket";
             image.src = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/thumbnail";
             const caption = document.createElement("div");
             caption.textContent = photo.title || photo.filename || "Névtelen fotó";
-            card.append(image, caption);
+            const actions = document.createElement("div");
+            const remove = document.createElement("button");
+            remove.className = "button secondary";
+            remove.type = "button";
+            remove.textContent = "Lomtárba";
+            remove.addEventListener("click", async () => {
+              if (!window.confirm('A fotó a lomtárba kerül. Később visszaállítható. Folytatod?')) return;
+              remove.disabled = true;
+              try {
+                const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id), {
+                  method: "DELETE", credentials: "same-origin"
+                });
+                const data = await response.json();
+                if (!response.ok || data.ok !== true) throw new Error(data.error || "A fotó nem helyezhető a lomtárba.");
+                await loadGallery();
+                await loadTrash();
+              } catch (error) {
+                galleryStatus.textContent = error instanceof Error ? error.message : "A művelet nem sikerült.";
+                remove.disabled = false;
+              }
+            });
+            actions.append(remove);
+            card.append(image, caption, actions);
             photoGrid.append(card);
           }
           galleryStatus.textContent = data.photos.length
@@ -212,6 +249,78 @@ const title = "PicPocket";
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
         }
       }
+
+      async function loadTrash() {
+        trashStatus.textContent = "Lomtár betöltése…";
+        try {
+          const response = await fetch("/backend/api/trash", { credentials: "same-origin" });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A lomtár nem tölthető be.");
+          trashGrid.replaceChildren();
+          for (const photo of data.photos || []) {
+            const card = document.createElement("article");
+            card.className = "photo-card";
+            const image = document.createElement("img");
+            image.loading = "lazy";
+            image.alt = photo.title || photo.filename || "Törölt fotó";
+            image.src = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/thumbnail";
+            const caption = document.createElement("div");
+            caption.textContent = photo.title || photo.filename || "Névtelen fotó";
+            const actions = document.createElement("div");
+
+            const restore = document.createElement("button");
+            restore.className = "button secondary";
+            restore.type = "button";
+            restore.textContent = "Visszaállítás";
+            restore.addEventListener("click", async () => {
+              restore.disabled = true;
+              try {
+                const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id) + "/restore", {
+                  method: "POST", credentials: "same-origin"
+                });
+                const result = await response.json();
+                if (!response.ok || result.ok !== true) throw new Error(result.error || "A visszaállítás nem sikerült.");
+                await loadGallery();
+                await loadTrash();
+              } catch (error) {
+                trashStatus.textContent = error instanceof Error ? error.message : "A visszaállítás nem sikerült.";
+                restore.disabled = false;
+              }
+            });
+
+            const permanentlyDelete = document.createElement("button");
+            permanentlyDelete.className = "button secondary";
+            permanentlyDelete.type = "button";
+            permanentlyDelete.textContent = "Végleges törlés";
+            permanentlyDelete.addEventListener("click", async () => {
+              if (!window.confirm('Véglegesen törlöd ezt a fotót? Az eredeti JPG és az előnézeti kép is törlődik, a művelet nem vonható vissza.')) return;
+              permanentlyDelete.disabled = true;
+              try {
+                const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id) + "/permanent", {
+                  method: "DELETE", credentials: "same-origin"
+                });
+                const result = await response.json();
+                if (!response.ok || result.ok !== true) throw new Error(result.error || "A végleges törlés nem sikerült.");
+                await loadTrash();
+              } catch (error) {
+                trashStatus.textContent = error instanceof Error ? error.message : "A végleges törlés nem sikerült.";
+                permanentlyDelete.disabled = false;
+              }
+            });
+
+            actions.append(restore, permanentlyDelete);
+            card.append(image, caption, actions);
+            trashGrid.append(card);
+          }
+          trashStatus.textContent = data.photos?.length
+            ? data.photos.length + " fotó a lomtárban. A végleges törlés nem vonható vissza."
+            : "A lomtár üres.";
+        } catch (error) {
+          trashStatus.textContent = error instanceof Error ? error.message : "A lomtár jelenleg nem érhető el.";
+        }
+      }
+
+      trashRefresh.addEventListener("click", loadTrash);
 
       async function createThumbnail(file) {
         const bitmap = await createImageBitmap(file);
