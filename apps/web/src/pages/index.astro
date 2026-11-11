@@ -53,6 +53,13 @@ const title = "PicPocket";
       :global(.photo-card .photo-card-foot) { display: flex; align-items: center; justify-content: space-between; min-height: 38px; margin-top: auto; padding: 3px 8px; background: #191919; }
       :global(.photo-card-rating) { color: #e3bd58; font-size: 15px; letter-spacing: 1px; white-space: nowrap; }
       :global(.photo-card-markers) { display: flex; align-items: center; gap: 6px; margin-right: auto; color: #ddd; font-size: 15px; }
+      :global(.card-label-button) { display: inline-grid; place-items: center; min-width: 22px; height: 24px; padding: 0 3px; border: 0; border-radius: 3px; background: transparent; color: #aaa; cursor: pointer; font-size: 16px; }
+      :global(.card-label-button:hover), :global(.card-label-button.is-selected) { color: #eee; background: #292929; }
+      :global(.card-color .color-label-dot) { width: 10px; height: 10px; }
+      :global(.photo-card .photo-card-title-row) { justify-content: space-between; gap: 8px; }
+      :global(.trash-icon-button) { display: inline-grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 0; background: transparent; color: #888; cursor: pointer; }
+      :global(.trash-icon-button:hover) { color: #e58b8b; background: transparent; }
+      :global(.trash-icon-button svg) { width: 16px; height: 16px; }
       :global(.color-label-dot) { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
       :global(.color-label-dot.red) { background: #e05252; }
       :global(.color-label-dot.yellow) { background: #e4c34d; }
@@ -332,18 +339,36 @@ const title = "PicPocket";
             rating.setAttribute("aria-label", Number(photo.rating) + " csillag");
             const markers = document.createElement("span");
             markers.className = "photo-card-markers";
-            if (photo.flag_status === "picked") markers.textContent = "⚑";
-            else if (photo.flag_status === "rejected") markers.textContent = "×";
-            if (photo.color_label && photo.color_label !== "none") {
-              const dot = document.createElement("span");
-              dot.className = "color-label-dot " + photo.color_label;
-              dot.title = "Színcímke";
-              markers.append(dot);
-            }
+            const flagButton = document.createElement("button");
+            flagButton.className = "card-label-button card-flag";
+            flagButton.type = "button";
+            flagButton.title = "Flag módosítása";
+            flagButton.addEventListener("click", async () => {
+              const values = ["none", "picked", "rejected"];
+              const next = values[(values.indexOf(photo.flag_status || "none") + 1) % values.length];
+              try {
+                await persistPhotoLabels(photo, next, photo.color_label || "none");
+                renderCardLabels(markers, photo);
+              } catch (error) { galleryStatus.textContent = error.message || "A jelölés nem menthető."; }
+            });
+            const colorButton = document.createElement("button");
+            colorButton.className = "card-label-button card-color";
+            colorButton.type = "button";
+            colorButton.title = "Színcímke módosítása";
+            colorButton.addEventListener("click", async () => {
+              const values = ["none", "red", "yellow", "green", "blue", "purple"];
+              const next = values[(values.indexOf(photo.color_label || "none") + 1) % values.length];
+              try {
+                await persistPhotoLabels(photo, photo.flag_status || "none", next);
+                renderCardLabels(markers, photo);
+              } catch (error) { galleryStatus.textContent = error.message || "A színcímke nem menthető."; }
+            });
+            markers.append(flagButton, colorButton);
+            renderCardLabels(markers, photo);
             actions.append(markers);
             actions.append(rating);
             const remove = document.createElement("button");
-            remove.className = "icon-button";
+            remove.className = "trash-icon-button";
             remove.type = "button";
             remove.title = "Lomtárba helyezés";
             remove.setAttribute("aria-label", "Lomtárba helyezés");
@@ -363,7 +388,8 @@ const title = "PicPocket";
                 remove.disabled = false;
               }
             });
-            actions.append(remove);
+            caption.classList.add("photo-card-title-row");
+            caption.append(remove);
             card.append(head, stage, caption, actions);
             card.dataset.photoId = photo.id;
             photoGrid.append(card);
@@ -381,6 +407,25 @@ const title = "PicPocket";
         searchTimer = setTimeout(() => loadGallery(searchInput.value.trim()), 250);
       });
 
+      function renderCardLabels(container, photo) {
+        const flagButton = container.querySelector(".card-flag");
+        const colorButton = container.querySelector(".card-color");
+        flagButton.textContent = photo.flag_status === "picked" ? "⚑" : photo.flag_status === "rejected" ? "×" : "○";
+        flagButton.classList.toggle("is-selected", photo.flag_status === "picked" || photo.flag_status === "rejected");
+        flagButton.title = photo.flag_status === "picked" ? "Kiválasztott – kattints a következő állapothoz" : photo.flag_status === "rejected" ? "Elutasított – kattints a következő állapothoz" : "Jelöletlen – kattints a következő állapothoz";
+        colorButton.replaceChildren();
+        if (photo.color_label && photo.color_label !== "none") {
+          const dot = document.createElement("span");
+          dot.className = "color-label-dot " + photo.color_label;
+          colorButton.append(dot);
+        } else colorButton.textContent = "○";
+        colorButton.title = "Színcímke: " + (photo.color_label || "none") + " – kattints a következő színhez";
+      }
+      function updateGalleryCardLabels(photo) {
+        const card = photoGrid.querySelector('[data-photo-id="' + CSS.escape(photo.id) + '"]');
+        const markers = card?.querySelector(".photo-card-markers");
+        if (markers) renderCardLabels(markers, photo);
+      }
       function updateLabelControls() {
         for (const button of detailFlagControls.querySelectorAll("[data-flag]")) {
           button.classList.toggle("selected", button.dataset.flag === currentFlagStatus);
