@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { parse as parseExif } from "exifr";
 
 type Bindings = {
   DB: D1Database;
@@ -12,6 +13,60 @@ const app = new Hono<{ Bindings: Bindings }>();
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const SESSION_COOKIE = "picpocket_session";
 const PBKDF2_ITERATIONS = 100_000;
+
+type ParsedExif = {
+  json: string | null;
+  takenAt: string | null;
+  cameraMake: string | null;
+  cameraModel: string | null;
+  lensModel: string | null;
+  focalLength: number | null;
+  aperture: number | null;
+  shutterSpeed: number | null;
+  iso: number | null;
+  width: number | null;
+  height: number | null;
+};
+
+function exifDate(value: unknown): string | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 19);
+  if (typeof value !== "string") return null;
+  const match = value.match(/^(\\d{4}):(\\d{2}):(\\d{2})[ T](\\d{2}:\\d{2}:\\d{2})/);
+  if (match) return `${match[1]}-${match[2]}-${match[3]}T${match[4]}`;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 19);
+}
+
+async function readExif(bytes: Uint8Array): Promise<ParsedExif> {
+  try {
+    const data = await parseExif(bytes);
+    if (!data || typeof data !== "object") {
+      return { json: null, takenAt: null, cameraMake: null, cameraModel: null, lensModel: null, focalLength: null, aperture: null, shutterSpeed: null, iso: null, width: null, height: null };
+    }
+    const numberOrNull = (value: unknown): number | null => {
+      const number = typeof value === "number" ? value : Number(value);
+      return Number.isFinite(number) ? number : null;
+    };
+    const isoValue = Array.isArray(data.ISO) ? data.ISO[0] : data.ISO;
+    const json = JSON.stringify(data);
+    return {
+      json: json.length <= 200_000 ? json : null,
+      takenAt: exifDate(data.DateTimeOriginal ?? data.CreateDate ?? data.DateTimeDigitized ?? data.ModifyDate),
+      cameraMake: typeof data.Make === "string" ? data.Make.trim() || null : null,
+      cameraModel: typeof data.Model === "string" ? data.Model.trim() || null : null,
+      lensModel: typeof data.LensModel === "string" ? data.LensModel.trim() || null : null,
+      focalLength: numberOrNull(data.FocalLength),
+      aperture: numberOrNull(data.FNumber ?? data.ApertureValue),
+      shutterSpeed: numberOrNull(data.ExposureTime),
+      iso: numberOrNull(isoValue),
+      width: numberOrNull(data.ExifImageWidth ?? data.ImageWidth ?? data.PixelXDimension),
+      height: numberOrNull(data.ExifImageHeight ?? data.ImageHeight ?? data.PixelYDimension)
+    };
+  } catch {
+    return { json: null, takenAt: null, cameraMake: null, cameraModel: null, lensModel: null, focalLength: null, aperture: null, shutterSpeed: null, iso: null, width: null, height: null };
+  }
+}
+
 
 function hexToBytes(hex: string): Uint8Array | null {
   if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) return null;
@@ -249,6 +304,8 @@ app.post("/api/photos", async (c) => {
     }
   }
 
+  const exif = await readExif(bytes);
+
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
@@ -287,9 +344,9 @@ app.post("/api/photos", async (c) => {
     try {
       await c.env.DB.batch([
         c.env.DB.prepare(
-          `INSERT INTO photos (id, user_id, object_key, thumbnail_object_key, original_filename, sha256, mime_type, file_size, processing_status)
-           VALUES (?, 'owner', ?, ?, ?, ?, 'image/jpeg', ?, 'ready')`
-        ).bind(id, objectKey, thumbnailKey, safeFilename, sha256, bytes.byteLength),
+          `INSERT INTO photos (id, user_id, object_key, thumbnail_object_key, original_filename, sha256, mime_type, file_size, width, height, taken_at, exif_json, camera_make, camera_model, lens_model, focal_length, aperture, shutter_speed, iso, processing_status)
+           VALUES (?, 'owner', ?, ?, ?, ?, 'image/jpeg', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready')`
+        ).bind(id, objectKey, thumbnailKey, safeFilename, sha256, bytes.byteLength, exif.width, exif.height, exif.takenAt, exif.json, exif.cameraMake, exif.cameraModel, exif.lensModel, exif.focalLength, exif.aperture, exif.shutterSpeed, exif.iso),
         c.env.DB.prepare(
           "INSERT INTO collection_photos (collection_id, photo_id) VALUES ('inbox', ?)"
         ).bind(id)
@@ -456,7 +513,8 @@ app.get("/api/photos/:id", async (c) => {
   try {
     const photo = await c.env.DB.prepare(
       `SELECT id, original_filename AS filename, title, description, rating,
-              width, height, taken_at, uploaded_at
+              width, height, taken_at, uploaded_at, exif_json,
+              camera_make, camera_model, lens_model, focal_length, aperture, shutter_speed, iso
        FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL`
     ).bind(c.req.param("id")).first();
     if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
