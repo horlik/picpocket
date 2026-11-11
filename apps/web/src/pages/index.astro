@@ -43,6 +43,10 @@ const title = "PicPocket";
       .search { width: min(260px, 35vw); }
       .empty { min-height: 380px; border: 1px dashed #393939; border-radius: 16px; display: grid; place-items: center; text-align: center; padding: 36px 20px; }
       .empty-inner { max-width: 440px; }
+      .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; margin-top: 22px; }
+      .photo-card { overflow: hidden; border: 1px solid #292929; border-radius: 10px; background: #191919; }
+      .photo-card img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #222; }
+      .photo-card div { padding: 10px 12px; color: #aaa; font-size: 12px; overflow-wrap: anywhere; }
       .empty-mark { width: 54px; height: 54px; margin: 0 auto 22px; border: 1px solid #444; border-radius: 15px; display: grid; place-items: center; color: #999; font-size: 24px; }
       .empty h3 { margin: 0 0 10px; font-size: 20px; }
       .empty p { margin: 0; font-size: 14px; }
@@ -93,7 +97,8 @@ const title = "PicPocket";
           </div>
           <div class="toolbar">
             <input class="search" id="search" type="search" placeholder="Keresés a fotók között" aria-label="Keresés a fotók között" disabled />
-            <button class="button secondary" type="button" disabled>Feltöltés</button>
+            <input id="photo-files" type="file" accept="image/jpeg,.jpg,.jpeg" multiple hidden />
+            <button class="button secondary" id="upload-button" type="button">Feltöltés</button>
           </div>
         </div>
         <section class="empty" id="empty-state">
@@ -103,6 +108,7 @@ const title = "PicPocket";
             <p class="muted">A galéria készen áll. A képfeltöltés a privát objektumtároló beállítása után lesz elérhető.</p>
           </div>
         </section>
+        <div class="photo-grid" id="photo-grid"></div>
 
         <section class="collection-panel" aria-labelledby="collection-title">
           <div class="collection-head">
@@ -152,6 +158,10 @@ const title = "PicPocket";
       const message = document.querySelector("#message");
       const logout = document.querySelector("#logout");
       const galleryStatus = document.querySelector("#gallery-status");
+      const photoGrid = document.querySelector("#photo-grid");
+      const photoFiles = document.querySelector("#photo-files");
+      const uploadButton = document.querySelector("#upload-button");
+      const emptyState = document.querySelector("#empty-state");
       const categoryForm = document.querySelector("#category-form");
       const categoryName = document.querySelector("#category-name");
       const categorySubmit = document.querySelector("#category-submit");
@@ -180,13 +190,59 @@ const title = "PicPocket";
           const response = await fetch("/backend/api/gallery", { credentials: "same-origin" });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
+          photoGrid.replaceChildren();
+          emptyState.hidden = data.photos.length > 0;
+          for (const photo of data.photos) {
+            const card = document.createElement("article");
+            card.className = "photo-card";
+            const image = document.createElement("img");
+            image.loading = "lazy";
+            image.alt = photo.title || photo.filename || "Fotó";
+            image.src = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/content";
+            const caption = document.createElement("div");
+            caption.textContent = photo.title || photo.filename || "Névtelen fotó";
+            card.append(image, caption);
+            photoGrid.append(card);
+          }
           galleryStatus.textContent = data.photos.length
-            ? data.photos.length + " fotó metaadata betöltve."
+            ? data.photos.length + " fotó az archívumban."
             : "0 fotó · A galéria üres.";
         } catch {
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
         }
       }
+
+      uploadButton.addEventListener("click", () => photoFiles.click());
+
+      photoFiles.addEventListener("change", async () => {
+        const files = Array.from(photoFiles.files || []);
+        if (!files.length) return;
+        uploadButton.disabled = true;
+        let uploaded = 0;
+        let failed = 0;
+        for (const file of files) {
+          galleryStatus.textContent = "Feltöltés: " + file.name;
+          const body = new FormData();
+          body.append("file", file, file.name);
+          try {
+            const response = await fetch("/backend/api/photos", {
+              method: "POST",
+              credentials: "same-origin",
+              body
+            });
+            const data = await response.json();
+            if (!response.ok || data.ok !== true) throw new Error(data.error || "Feltöltési hiba");
+            uploaded += 1;
+          } catch (error) {
+            failed += 1;
+            galleryStatus.textContent = file.name + ": " + (error instanceof Error ? error.message : "Feltöltési hiba");
+          }
+        }
+        photoFiles.value = "";
+        uploadButton.disabled = false;
+        await loadGallery();
+        galleryStatus.textContent = uploaded + " fotó feltöltve" + (failed ? ", " + failed + " sikertelen." : ".");
+      });
 
       async function loadCategories() {
         categoryStatus.textContent = "Kategóriák betöltése…";
