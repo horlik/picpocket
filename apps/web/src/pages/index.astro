@@ -116,7 +116,7 @@ const title = "PicPocket";
             <h2>Fotók</h2>
           </div>
           <div class="toolbar">
-            <input class="search" id="search" type="search" placeholder="Keresés a fotók között" aria-label="Keresés a fotók között" disabled />
+            <input class="search" id="search" type="search" placeholder="Keresés: fájlnév, kollekció, EXIF…" aria-label="Keresés a fotók között" autocomplete="off" />
             <input id="photo-files" type="file" accept="image/jpeg,.jpg,.jpeg" multiple hidden />
             <button class="button secondary" id="upload-button" type="button">Feltöltés</button>
           </div>
@@ -166,6 +166,9 @@ const title = "PicPocket";
       const message = document.querySelector("#message");
       const logout = document.querySelector("#logout");
       const galleryStatus = document.querySelector("#gallery-status");
+      const searchInput = document.querySelector("#search");
+      let searchTimer = null;
+      let activeSearch = "";
       const photoGrid = document.querySelector("#photo-grid");
       const trashGrid = document.querySelector("#trash-grid");
       const trashStatus = document.querySelector("#trash-status");
@@ -213,10 +216,12 @@ const title = "PicPocket";
         if (value) { loadGallery(); }
       }
 
-      async function loadGallery() {
-        galleryStatus.textContent = "Galéria betöltése…";
+      async function loadGallery(searchTerm = activeSearch) {
+        activeSearch = searchTerm;
+        galleryStatus.textContent = searchTerm ? "Keresés…" : "Galéria betöltése…";
         try {
-          const response = await fetch("/backend/api/gallery", { credentials: "same-origin" });
+          const query = searchTerm ? "?q=" + encodeURIComponent(searchTerm) : "";
+          const response = await fetch("/backend/api/gallery" + query, { credentials: "same-origin" });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
           galleryPhotos = data.photos;
@@ -257,12 +262,17 @@ const title = "PicPocket";
             photoGrid.append(card);
           }
           galleryStatus.textContent = data.photos.length
-            ? data.photos.length + " fotó az archívumban."
-            : "0 fotó · A galéria üres.";
+            ? data.photos.length + (searchTerm ? " találat." : " fotó az archívumban.")
+            : (searchTerm ? "Nincs találat." : "0 fotó · A galéria üres.");
         } catch {
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
         }
       }
+
+      searchInput.addEventListener("input", () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => loadGallery(searchInput.value.trim()), 250);
+      });
 
       async function openPhoto(photoId) {
         currentPhotoIndex = galleryPhotos.findIndex(photo => photo.id === photoId);
