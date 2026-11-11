@@ -9,71 +9,132 @@ const title = "PicPocket";
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Személyes, privát fotóarchívum." />
     <meta name="theme-color" content="#111111" />
-    <title>{title} – Belépés</title>
+    <title>{title}</title>
     <style>
-      :root {
-        color-scheme: dark;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        background: #111;
-        color: #f4f4f4;
-      }
+      :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #111; color: #f4f4f4; }
       * { box-sizing: border-box; }
-      body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
-      main { width: min(100%, 420px); }
+      body { margin: 0; min-height: 100vh; }
+      button, input { font: inherit; }
+      button { cursor: pointer; }
+      [hidden] { display: none !important; }
+      .login { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+      .login-card { width: min(100%, 420px); }
       .eyebrow { color: #999; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
       h1 { margin: 14px 0 8px; font-size: 54px; letter-spacing: -.065em; }
-      p { color: #999; line-height: 1.6; margin: 0 0 30px; }
-      form { display: grid; gap: 12px; }
+      .muted { color: #999; line-height: 1.6; }
+      form { display: grid; gap: 12px; margin-top: 28px; }
       label { color: #bbb; font-size: 13px; }
-      input { width: 100%; padding: 14px 15px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; font: inherit; }
+      input { width: 100%; padding: 14px 15px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; }
       input:focus { outline: 2px solid #888; outline-offset: 2px; }
-      button { border: 0; border-radius: 9px; padding: 14px 16px; background: #eee; color: #111; font: inherit; font-weight: 650; cursor: pointer; }
-      button:disabled { opacity: .55; cursor: wait; }
+      .button { border: 0; border-radius: 9px; padding: 13px 16px; background: #eee; color: #111; font-weight: 650; }
+      .button.secondary { border: 1px solid #383838; background: transparent; color: #ddd; }
+      .button:disabled { opacity: .55; cursor: wait; }
       #message { min-height: 22px; margin-top: 14px; font-size: 13px; color: #aaa; }
       #message.error { color: #f19a9a; }
-      footer { margin-top: 54px; color: #555; font-size: 11px; }
-      [hidden] { display: none !important; }
+      .app-shell { min-height: 100vh; }
+      header { height: 72px; border-bottom: 1px solid #292929; display: flex; align-items: center; justify-content: space-between; padding: 0 clamp(20px, 5vw, 72px); }
+      .brand { font-size: 22px; font-weight: 700; letter-spacing: -.05em; }
+      .header-actions { display: flex; align-items: center; gap: 18px; }
+      .header-note { color: #777; font-size: 12px; }
+      .content { width: min(1440px, 100% - 48px); margin: 0 auto; padding: 54px 0 80px; }
+      .content-top { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 32px; }
+      h2 { margin: 8px 0 0; font-size: clamp(30px, 5vw, 42px); letter-spacing: -.05em; }
+      .toolbar { display: flex; gap: 10px; }
+      .search { width: min(260px, 35vw); }
+      .empty { min-height: 380px; border: 1px dashed #393939; border-radius: 16px; display: grid; place-items: center; text-align: center; padding: 36px 20px; }
+      .empty-inner { max-width: 440px; }
+      .empty-mark { width: 54px; height: 54px; margin: 0 auto 22px; border: 1px solid #444; border-radius: 15px; display: grid; place-items: center; color: #999; font-size: 24px; }
+      .empty h3 { margin: 0 0 10px; font-size: 20px; }
+      .empty p { margin: 0; font-size: 14px; }
+      .notice { margin-top: 20px; padding: 14px 16px; border-radius: 9px; background: #1b1b1b; color: #999; font-size: 12px; line-height: 1.6; }
+      footer { color: #555; font-size: 11px; margin-top: 52px; }
+      @media (max-width: 640px) { header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; } .search { width: 100%; } .empty { min-height: 320px; } }
     </style>
   </head>
   <body>
-    <main>
-      <div class="eyebrow">Personal photo archive</div>
-      <h1>PicPocket<span aria-hidden="true">.</span></h1>
-      <p>Személyes, privát fotóarchívum.</p>
+    <section class="login" id="login-view">
+      <div class="login-card">
+        <div class="eyebrow">Personal photo archive</div>
+        <h1>PicPocket<span aria-hidden="true">.</span></h1>
+        <p class="muted">Személyes, privát fotóarchívum.</p>
+        <form id="login-form">
+          <label for="password">Jelszó</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" />
+          <button class="button" id="submit" type="submit">Belépés</button>
+        </form>
+        <div id="message" role="status" aria-live="polite"></div>
+        <footer>PicPocket · Private by design</footer>
+      </div>
+    </section>
 
-      <form id="login-form">
-        <label for="password">Jelszó</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" />
-        <button id="submit" type="submit">Belépés</button>
-      </form>
-
-      <section id="signed-in" hidden>
-        <p>A belépés sikeres.</p>
-        <button id="logout" type="button">Kilépés</button>
-      </section>
-      <div id="message" role="status" aria-live="polite"></div>
-      <footer>PicPocket · Private by design</footer>
-    </main>
+    <section class="app-shell" id="app-view" hidden>
+      <header>
+        <div class="brand">PicPocket<span aria-hidden="true">.</span></div>
+        <div class="header-actions">
+          <span class="header-note">Személyes fotóarchívum</span>
+          <button class="button secondary" id="logout" type="button">Kilépés</button>
+        </div>
+      </header>
+      <main class="content">
+        <div class="content-top">
+          <div>
+            <div class="eyebrow">Gyűjtemény</div>
+            <h2>Fotók</h2>
+          </div>
+          <div class="toolbar">
+            <input class="search" id="search" type="search" placeholder="Keresés a fotók között" aria-label="Keresés a fotók között" disabled />
+            <button class="button secondary" type="button" disabled>Feltöltés</button>
+          </div>
+        </div>
+        <section class="empty" id="empty-state">
+          <div class="empty-inner">
+            <div class="empty-mark" aria-hidden="true">＋</div>
+            <h3>Még nincsenek fotók</h3>
+            <p class="muted">A galéria készen áll. A képfeltöltés a privát objektumtároló beállítása után lesz elérhető.</p>
+          </div>
+        </section>
+        <div class="notice">A galéria jelenleg a képek metaadatait kezeli. A tényleges képtárolás és feltöltés még nincs bekapcsolva.</div>
+        <div id="gallery-status" class="muted" role="status" aria-live="polite"></div>
+        <footer>PicPocket · Private by design</footer>
+      </main>
+    </section>
 
     <script>
+      const loginView = document.querySelector("#login-view");
+      const appView = document.querySelector("#app-view");
       const form = document.querySelector("#login-form");
       const password = document.querySelector("#password");
       const submit = document.querySelector("#submit");
       const message = document.querySelector("#message");
-      const signedIn = document.querySelector("#signed-in");
       const logout = document.querySelector("#logout");
+      const galleryStatus = document.querySelector("#gallery-status");
 
-      function showSignedIn(value) {
-        form.hidden = value;
-        signedIn.hidden = !value;
+      function setAuthenticated(value) {
+        loginView.hidden = value;
+        appView.hidden = !value;
         message.textContent = "";
+        if (value) loadGallery();
+      }
+
+      async function loadGallery() {
+        galleryStatus.textContent = "Galéria betöltése…";
+        try {
+          const response = await fetch("/backend/api/gallery", { credentials: "same-origin" });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
+          galleryStatus.textContent = data.photos.length
+            ? data.photos.length + " fotó metaadata betöltve."
+            : "0 fotó · A galéria üres.";
+        } catch {
+          galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
+        }
       }
 
       async function checkSession() {
         try {
           const response = await fetch("/backend/auth/me", { credentials: "same-origin" });
           const data = await response.json();
-          showSignedIn(data.authenticated === true);
+          setAuthenticated(data.authenticated === true);
         } catch {
           message.textContent = "A szolgáltatás jelenleg nem érhető el.";
           message.classList.add("error");
@@ -97,7 +158,7 @@ const title = "PicPocket";
           if (!response.ok || data.ok !== true) {
             throw new Error(data.error === "Invalid credentials" ? "Hibás jelszó." : "A belépés nem sikerült.");
           }
-          showSignedIn(true);
+          setAuthenticated(true);
         } catch (error) {
           message.textContent = error instanceof Error ? error.message : "Hiba történt.";
           message.classList.add("error");
@@ -110,7 +171,7 @@ const title = "PicPocket";
         try {
           await fetch("/backend/auth/logout", { method: "POST", credentials: "same-origin" });
         } finally {
-          showSignedIn(false);
+          setAuthenticated(false);
           password.focus();
         }
       });
