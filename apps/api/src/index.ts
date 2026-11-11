@@ -194,4 +194,27 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
+// Private gallery metadata endpoint. Image delivery is not enabled until object storage is configured.
+app.get("/api/gallery", async (c) => {
+  try {
+    const result = await c.env.DB.prepare(
+      `SELECT id, original_filename AS filename, title, description, rating,
+              width, height, taken_at, uploaded_at, processing_status
+       FROM photos
+       WHERE deleted_at IS NULL
+       ORDER BY COALESCE(taken_at, uploaded_at) DESC
+       LIMIT 100`
+    ).all();
+
+    return c.json({
+      ok: true,
+      photos: result.results ?? [],
+      limit: 100,
+      storageReady: false
+    });
+  } catch {
+    return c.json({ ok: false, error: "Gallery is temporarily unavailable" }, 503);
+  }
+});
+
 export default app;
