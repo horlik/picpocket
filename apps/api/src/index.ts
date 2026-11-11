@@ -501,6 +501,17 @@ app.get("/api/gallery", async (c) => {
     const bindings: (string | number)[] = [];
     const collectionId = c.req.query("collectionId");
     const categoryId = c.req.query("categoryId");
+    const requestedSort = c.req.query("sort") ?? "taken_desc";
+    const sortOrders: Record<string, string> = {
+      taken_desc: "COALESCE(p.taken_at, p.uploaded_at) DESC",
+      taken_asc: "COALESCE(p.taken_at, p.uploaded_at) ASC",
+      uploaded_desc: "p.uploaded_at DESC",
+      uploaded_asc: "p.uploaded_at ASC",
+      title_asc: "COALESCE(NULLIF(TRIM(p.title), ''), p.original_filename) COLLATE NOCASE ASC",
+      title_desc: "COALESCE(NULLIF(TRIM(p.title), ''), p.original_filename) COLLATE NOCASE DESC",
+      rating_desc: "COALESCE(p.rating, 0) DESC, COALESCE(p.taken_at, p.uploaded_at) DESC"
+    };
+    const orderBy = sortOrders[requestedSort] ?? sortOrders.taken_desc;
     if (collectionId) {
       conditions.push("EXISTS (SELECT 1 FROM collection_photos cp_filter WHERE cp_filter.photo_id = p.id AND cp_filter.collection_id = ?)");
       bindings.push(collectionId);
@@ -552,9 +563,9 @@ app.get("/api/gallery", async (c) => {
                         p.camera_make, p.camera_model, p.lens_model, p.focal_length,
                         p.aperture, p.shutter_speed, p.iso, p.flag_status, p.color_label
                  FROM photos p WHERE ${conditions.join(" AND ")}
-                 ORDER BY COALESCE(p.taken_at, p.uploaded_at) DESC LIMIT 200`;
+                 ORDER BY ${orderBy}, p.id ASC LIMIT 200`;
     const result = await c.env.DB.prepare(sql).bind(...bindings).all();
-    return c.json({ ok: true, photos: result.results ?? [], limit: 200, query: rawSearch, storageReady: true });
+    return c.json({ ok: true, photos: result.results ?? [], limit: 200, query: rawSearch, sort: requestedSort in sortOrders ? requestedSort : "taken_desc", storageReady: true });
   } catch {
     return c.json({ ok: false, error: "A galéria keresése nem sikerült." }, 503);
   }
