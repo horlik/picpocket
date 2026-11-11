@@ -329,14 +329,32 @@ const title = "PicPocket";
             stage.append(image);
             const caption = document.createElement("div");
             caption.className = "photo-card-title";
-            caption.textContent = photo.title || "";
-            caption.title = caption.textContent;
+            const displayTitle = (photo.title || "").trim() || (photo.filename || "Névtelen fotó").replace(/\.[^.]+$/, "");
+            caption.textContent = displayTitle;
+            caption.title = displayTitle;
             const actions = document.createElement("div");
             actions.className = "photo-card-foot";
-            const rating = document.createElement("span");
-            rating.className = "photo-card-rating";
-            rating.textContent = Number(photo.rating) > 0 ? "★".repeat(Number(photo.rating)) : "";
-            rating.setAttribute("aria-label", Number(photo.rating) + " csillag");
+            const rating = document.createElement("button");
+            rating.type = "button";
+            rating.className = "photo-card-rating card-rating-button";
+            rating.addEventListener("click", async () => {
+              const next = ((Number(photo.rating) || 0) + 1) % 6;
+              rating.disabled = true;
+              try {
+                const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id) + "/rating", {
+                  method: "PATCH", credentials: "same-origin",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ rating: next })
+                });
+                const data = await response.json();
+                if (!response.ok || data.ok !== true) throw new Error(data.error || "Az értékelés nem menthető.");
+                photo.rating = next;
+                renderCardRating(rating, photo);
+              } catch (error) {
+                galleryStatus.textContent = error instanceof Error ? error.message : "Az értékelés nem menthető.";
+              } finally { rating.disabled = false; }
+            });
+            renderCardRating(rating, photo);
             const markers = document.createElement("span");
             markers.className = "photo-card-markers";
             const flagButton = document.createElement("button");
@@ -407,6 +425,12 @@ const title = "PicPocket";
         searchTimer = setTimeout(() => loadGallery(searchInput.value.trim()), 250);
       });
 
+      function renderCardRating(button, photo) {
+        const value = Number(photo.rating) || 0;
+        button.textContent = value > 0 ? "★".repeat(value) + "☆".repeat(5 - value) : "☆☆☆☆☆";
+        button.setAttribute("aria-label", value + " csillag; kattintással módosítható");
+        button.title = "Értékelés: " + value + "/5 – kattints a következő értékhez";
+      }
       function renderCardLabels(container, photo) {
         const flagButton = container.querySelector(".card-flag");
         const colorButton = container.querySelector(".card-color");
