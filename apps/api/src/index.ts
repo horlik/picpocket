@@ -840,18 +840,82 @@ async function ensureInboxCollection(db: D1Database): Promise<void> {
   ).run();
 }
 
+// Flat collections with optional one-level folders.
+async function ensureInboxCollection(db: D1Database): Promise<void> {
+  await ensureOwner(db);
+  await db.prepare(
+    `INSERT OR IGNORE INTO collections (id, user_id, title, description, is_system)
+     VALUES ('inbox', 'owner', 'Beérkezett', 'Automatikus gyűjtőhely az új fotóknak.', 1)`
+  ).run();
+}
+
+app.get("/api/collection-folders", async (c) => {
+  try {
+    const result = await c.env.DB.prepare(
+      `SELECT f.id, f.title, f.created_at, COUNT(DISTINCT col.id) AS collection_count
+       FROM collection_folders f
+       LEFT JOIN collections col ON col.folder_id = f.id
+       WHERE f.user_id = 'owner'
+       GROUP BY f.id ORDER BY f.title COLLATE NOCASE ASC`
+    ).all();
+    return c.json({ ok: true, folders: result.results ?? [] });
+  } catch {
+    return c.json({ ok: false, error: "A mappák jelenleg nem érhetők el." }, 503);
+  }
+});
+
+app.post("/api/collection-folders", async (c) => {
+  let body: { title?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Invalid request" }, 400); }
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  if (!title || title.length > 80) return c.json({ ok: false, error: "A mappanév 1–80 karakter lehet." }, 400);
+  try {
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare("INSERT INTO collection_folders (id, user_id, title) VALUES (?, 'owner', ?)").bind(id, title).run();
+    return c.json({ ok: true, folder: { id, title } }, 201);
+  } catch {
+    return c.json({ ok: false, error: "Ilyen nevű mappa már létezik, vagy a létrehozás nem sikerült." }, 409);
+  }
+});
+
+app.patch("/api/collection-folders/:id", async (c) => {
+  let body: { title?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Invalid request" }, 400); }
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  if (!title || title.length > 80) return c.json({ ok: false, error: "A mappanév 1–80 karakter lehet." }, 400);
+  try {
+    const result = await c.env.DB.prepare("UPDATE collection_folders SET title = ? WHERE id = ? AND user_id = 'owner'").bind(title, c.req.param("id")).run();
+    if (!result.meta.changes) return c.json({ ok: false, error: "A mappa nem található." }, 404);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "Ilyen nevű mappa már létezik." }, 409);
+  }
+});
+
+app.delete("/api/collection-folders/:id", async (c) => {
+  try {
+    const result = await c.env.DB.prepare("DELETE FROM collection_folders WHERE id = ? AND user_id = 'owner'").bind(c.req.param("id")).run();
+    if (!result.meta.changes) return c.json({ ok: false, error: "A mappa nem található." }, 404);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "A mappa törlése nem sikerült." }, 503);
+  }
+});
+
 app.get("/api/collections", async (c) => {
   try {
     await ensureInboxCollection(c.env.DB);
     const result = await c.env.DB.prepare(
-      `SELECT c.id, c.title, c.description, c.parent_id, c.is_system,
-              c.created_at, c.updated_at, COUNT(p.id) AS photo_count
-       FROM collections c
-       LEFT JOIN collection_photos cp ON cp.collection_id = c.id
+      `SELECT col.id, col.title, col.description, col.folder_id, col.is_system,
+              col.created_at, col.updated_at, f.title AS folder_title,
+              COUNT(p.id) AS photo_count
+       FROM collections col
+       LEFT JOIN collection_folders f ON f.id = col.folder_id
+       LEFT JOIN collection_photos cp ON cp.collection_id = col.id
        LEFT JOIN photos p ON p.id = cp.photo_id AND p.deleted_at IS NULL
-       WHERE c.user_id = 'owner'
-       GROUP BY c.id
-       ORDER BY c.is_system DESC, c.title COLLATE NOCASE ASC`
+       WHERE col.user_id = 'owner'
+       GROUP BY col.id
+       ORDER BY col.is_system DESC, f.title COLLATE NOCASE ASC, col.title COLLATE NOCASE ASC`
     ).all();
     return c.json({ ok: true, collections: result.results ?? [] });
   } catch {
@@ -860,40 +924,24 @@ app.get("/api/collections", async (c) => {
 });
 
 app.post("/api/collections", async (c) => {
-  let body: { title?: unknown; description?: unknown; parentId?: unknown };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ ok: false, error: "Invalid request" }, 400);
-  }
-
+  let body: { title?: unknown; description?: unknown; folderId?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Invalid request" }, 400); }
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const description = typeof body.description === "string" ? body.description.trim() : "";
-  const parentId = typeof body.parentId === "string" && body.parentId ? body.parentId : null;
-  if (!title || title.length > 100 || description.length > 500) {
-    return c.json({ ok: false, error: "A kollekció neve 1–100 karakter lehet." }, 400);
-  }
-
+  const folderId = typeof body.folderId === "string" && body.folderId ? body.folderId : null;
+  if (!title || title.length > 100 || description.length > 500) return c.json({ ok: false, error: "A kollekció neve 1–100 karakter lehet." }, 400);
   try {
     await ensureInboxCollection(c.env.DB);
-    if (parentId) {
-      const parent = await c.env.DB.prepare(
-        `WITH RECURSIVE ancestors(id, parent_id, depth) AS (
-           SELECT id, parent_id, 1 FROM collections WHERE id = ? AND user_id = 'owner'
-           UNION ALL
-           SELECT p.id, p.parent_id, a.depth + 1 FROM collections p
-           JOIN ancestors a ON p.id = a.parent_id WHERE a.depth < 4
-         ) SELECT MAX(depth) AS depth FROM ancestors`
-      ).bind(parentId).first<{ depth: number | null }>();
-      if (!parent || parent.depth === null) return c.json({ ok: false, error: "A szülőkollekció nem található." }, 404);
-      if (parent.depth >= 3) return c.json({ ok: false, error: "Legfeljebb három kollekciószint engedélyezett." }, 400);
+    if (folderId) {
+      const folder = await c.env.DB.prepare("SELECT id FROM collection_folders WHERE id = ? AND user_id = 'owner'").bind(folderId).first();
+      if (!folder) return c.json({ ok: false, error: "A mappa nem található." }, 404);
     }
     const id = crypto.randomUUID();
     await c.env.DB.prepare(
-      "INSERT INTO collections (id, user_id, title, description, parent_id) VALUES (?, 'owner', ?, ?, ?)"
-    ).bind(id, title, description, parentId).run();
+      "INSERT INTO collections (id, user_id, title, description, folder_id) VALUES (?, 'owner', ?, ?, ?)"
+    ).bind(id, title, description, folderId).run();
     const collection = await c.env.DB.prepare(
-      "SELECT id, title, description, parent_id, is_system, created_at, updated_at FROM collections WHERE id = ?"
+      "SELECT id, title, description, folder_id, is_system, created_at, updated_at FROM collections WHERE id = ?"
     ).bind(id).first();
     return c.json({ ok: true, collection }, 201);
   } catch {
@@ -902,70 +950,25 @@ app.post("/api/collections", async (c) => {
 });
 
 app.patch("/api/collections/:id", async (c) => {
-  let body: { title?: unknown; description?: unknown; parentId?: unknown };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ ok: false, error: "Invalid request" }, 400);
-  }
-
+  let body: { title?: unknown; description?: unknown; folderId?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Invalid request" }, 400); }
   const id = c.req.param("id");
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const description = typeof body.description === "string" ? body.description.trim() : "";
-  const parentId = typeof body.parentId === "string" && body.parentId ? body.parentId : null;
-  if (!title || title.length > 100 || description.length > 500) {
-    return c.json({ ok: false, error: "A kollekció neve 1–100 karakter lehet." }, 400);
-  }
-
+  const folderId = typeof body.folderId === "string" && body.folderId ? body.folderId : null;
+  if (!title || title.length > 100 || description.length > 500) return c.json({ ok: false, error: "A kollekció neve 1–100 karakter lehet." }, 400);
   try {
-    await ensureInboxCollection(c.env.DB);
-    const current = await c.env.DB.prepare(
-      "SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'"
-    ).bind(id).first<{ id: string; is_system: number }>();
+    const current = await c.env.DB.prepare("SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'").bind(id).first<{id:string;is_system:number}>();
     if (!current) return c.json({ ok: false, error: "A kollekció nem található." }, 404);
-    if (current.is_system) return c.json({ ok: false, error: "A rendszerkollekció nem nevezhető át és nem rendezhető át." }, 403);
-    if (parentId === id) return c.json({ ok: false, error: "A kollekció nem lehet saját maga szülője." }, 400);
-    if (parentId) {
-      const parent = await c.env.DB.prepare(
-        "SELECT id FROM collections WHERE id = ? AND user_id = 'owner'"
-      ).bind(parentId).first();
-      if (!parent) return c.json({ ok: false, error: "A szülőkollekció nem található." }, 404);
-      const cycle = await c.env.DB.prepare(
-        `WITH RECURSIVE descendants(id) AS (
-           SELECT id FROM collections WHERE parent_id = ?
-           UNION ALL
-           SELECT c.id FROM collections c JOIN descendants d ON c.parent_id = d.id
-         ) SELECT id FROM descendants WHERE id = ? LIMIT 1`
-      ).bind(id, parentId).first();
-      if (cycle) return c.json({ ok: false, error: "A kollekció nem helyezhető saját leszármazottja alá." }, 400);
+    if (current.is_system) return c.json({ ok: false, error: "A rendszerkollekció nem módosítható." }, 403);
+    if (folderId) {
+      const folder = await c.env.DB.prepare("SELECT id FROM collection_folders WHERE id = ? AND user_id = 'owner'").bind(folderId).first();
+      if (!folder) return c.json({ ok: false, error: "A mappa nem található." }, 404);
     }
-    const parentDepth = parentId ? await c.env.DB.prepare(
-      `WITH RECURSIVE ancestors(id, parent_id, depth) AS (
-         SELECT id, parent_id, 1 FROM collections WHERE id = ? AND user_id = 'owner'
-         UNION ALL
-         SELECT p.id, p.parent_id, a.depth + 1 FROM collections p
-         JOIN ancestors a ON p.id = a.parent_id WHERE a.depth < 4
-       ) SELECT MAX(depth) AS depth FROM ancestors`
-    ).bind(parentId).first<{ depth: number | null }>() : { depth: 0 };
-    const subtreeDepth = await c.env.DB.prepare(
-      `WITH RECURSIVE descendants(id, depth) AS (
-         SELECT id, 0 FROM collections WHERE id = ?
-         UNION ALL
-         SELECT child.id, d.depth + 1 FROM collections child
-         JOIN descendants d ON child.parent_id = d.id
-       ) SELECT MAX(depth) AS depth FROM descendants`
-    ).bind(id).first<{ depth: number | null }>();
-    if ((parentDepth?.depth ?? 0) + 1 + (subtreeDepth?.depth ?? 0) > 3) {
-      return c.json({ ok: false, error: "Az áthelyezés háromnál mélyebb kollekcióhierarchiát eredményezne." }, 400);
-    }
-
     await c.env.DB.prepare(
-      "UPDATE collections SET title = ?, description = ?, parent_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND user_id = 'owner'"
-    ).bind(title, description, parentId, id).run();
-    const collection = await c.env.DB.prepare(
-      "SELECT id, title, description, parent_id, is_system, created_at, updated_at FROM collections WHERE id = ?"
-    ).bind(id).first();
-    return c.json({ ok: true, collection });
+      "UPDATE collections SET title = ?, description = ?, folder_id = ?, parent_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND user_id = 'owner'"
+    ).bind(title, description, folderId, id).run();
+    return c.json({ ok: true });
   } catch {
     return c.json({ ok: false, error: "A kollekció módosítása nem sikerült." }, 409);
   }
@@ -975,17 +978,14 @@ app.delete("/api/collections/:id", async (c) => {
   const id = c.req.param("id");
   try {
     await ensureInboxCollection(c.env.DB);
-    const collection = await c.env.DB.prepare(
-      "SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'"
-    ).bind(id).first<{ id: string; is_system: number }>();
+    const collection = await c.env.DB.prepare("SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'").bind(id).first<{id:string;is_system:number}>();
     if (!collection) return c.json({ ok: false, error: "A kollekció nem található." }, 404);
     if (collection.is_system) return c.json({ ok: false, error: "A Beérkezett kollekció nem törölhető." }, 403);
-
     await c.env.DB.batch([
-      c.env.DB.prepare(
-        `INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
-         SELECT 'inbox', photo_id FROM collection_photos WHERE collection_id = ?`
-      ).bind(id),
+      c.env.DB.prepare(`INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
+        SELECT 'inbox', photo_id FROM collection_photos WHERE collection_id = ?
+        AND NOT EXISTS (SELECT 1 FROM collection_photo_assignments WHERE photo_id = collection_photos.photo_id AND collection_id <> ?)`).bind(id,id),
+      c.env.DB.prepare("DELETE FROM collection_photo_assignments WHERE collection_id = ?").bind(id),
       c.env.DB.prepare("DELETE FROM collections WHERE id = ? AND user_id = 'owner'").bind(id)
     ]);
     return c.json({ ok: true });
@@ -996,49 +996,22 @@ app.delete("/api/collections/:id", async (c) => {
 
 app.post("/api/collections/:id/photos", async (c) => {
   let body: { photoId?: unknown };
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ ok: false, error: "Invalid request" }, 400);
-  }
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Invalid request" }, 400); }
   const photoId = typeof body.photoId === "string" ? body.photoId : "";
   const collectionId = c.req.param("id");
   if (!photoId) return c.json({ ok: false, error: "Hiányzó fotóazonosító." }, 400);
-
   try {
     await ensureInboxCollection(c.env.DB);
     const [collection, photo] = await Promise.all([
-      c.env.DB.prepare("SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'").bind(collectionId).first<{ id: string; is_system: number }>(),
+      c.env.DB.prepare("SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'").bind(collectionId).first<{id:string;is_system:number}>(),
       c.env.DB.prepare("SELECT id FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL").bind(photoId).first()
     ]);
     if (!collection || !photo) return c.json({ ok: false, error: "A kollekció vagy a fotó nem található." }, 404);
     if (collection.is_system) return c.json({ ok: false, error: "A Beérkezett kollekcióba nem lehet kézzel fotót rendelni." }, 400);
-
     await c.env.DB.batch([
-      c.env.DB.prepare(
-        "INSERT OR IGNORE INTO collection_photo_assignments (collection_id, photo_id) VALUES (?, ?)"
-      ).bind(collectionId, photoId),
-      c.env.DB.prepare("DELETE FROM collection_photos WHERE photo_id = ?").bind(photoId),
-      c.env.DB.prepare(
-        `WITH RECURSIVE memberships(collection_id, photo_id) AS (
-           SELECT collection_id, photo_id FROM collection_photo_assignments WHERE photo_id = ?
-           UNION
-           SELECT parent.id, memberships.photo_id
-           FROM collections parent
-           JOIN memberships ON parent.id = (
-             SELECT parent_id FROM collections WHERE id = memberships.collection_id
-           )
-           WHERE parent.user_id = 'owner'
-         )
-         INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
-         SELECT collection_id, photo_id FROM memberships`
-      ).bind(photoId),
-      c.env.DB.prepare(
-        `INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
-         SELECT 'inbox', ? WHERE NOT EXISTS (
-           SELECT 1 FROM collection_photo_assignments WHERE photo_id = ?
-         )`
-      ).bind(photoId, photoId)
+      c.env.DB.prepare("INSERT OR IGNORE INTO collection_photo_assignments (collection_id, photo_id) VALUES (?, ?)").bind(collectionId, photoId),
+      c.env.DB.prepare("DELETE FROM collection_photos WHERE collection_id = 'inbox' AND photo_id = ?").bind(photoId),
+      c.env.DB.prepare("INSERT OR IGNORE INTO collection_photos (collection_id, photo_id) VALUES (?, ?)").bind(collectionId, photoId)
     ]);
     return c.json({ ok: true });
   } catch {
@@ -1051,53 +1024,16 @@ app.delete("/api/collections/:id/photos/:photoId", async (c) => {
   const photoId = c.req.param("photoId");
   try {
     await ensureInboxCollection(c.env.DB);
-    const collection = await c.env.DB.prepare(
-      "SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'"
-    ).bind(collectionId).first<{ id: string; is_system: number }>();
+    const collection = await c.env.DB.prepare("SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'").bind(collectionId).first<{id:string;is_system:number}>();
     if (!collection) return c.json({ ok: false, error: "A kollekció nem található." }, 404);
-
-    const assignment = await c.env.DB.prepare(
-      "SELECT collection_id FROM collection_photo_assignments WHERE collection_id = ? AND photo_id = ?"
-    ).bind(collectionId, photoId).first();
-    if (!assignment) return c.json({ ok: false, error: "A fotó nincs közvetlenül ehhez a kollekcióhoz rendelve." }, 404);
-
-    const otherAssignments = await c.env.DB.prepare(
-      "SELECT collection_id FROM collection_photo_assignments WHERE photo_id = ? AND collection_id <> ? LIMIT 1"
-    ).bind(photoId, collectionId).first();
-    if (!otherAssignments) {
-      const anyAssignment = await c.env.DB.prepare(
-        "SELECT collection_id FROM collection_photo_assignments WHERE photo_id = ? LIMIT 1"
-      ).bind(photoId).first();
-      if (collection.is_system || !anyAssignment) {
-        return c.json({ ok: false, error: "A fotónak legalább egy saját kollekcióban kell maradnia." }, 409);
-      }
-    }
-
+    if (collection.is_system) return c.json({ ok: false, error: "A Beérkezett kollekcióból nem távolítható el fotó." }, 403);
+    const assignment = await c.env.DB.prepare("SELECT 1 AS found FROM collection_photo_assignments WHERE collection_id = ? AND photo_id = ?").bind(collectionId, photoId).first();
+    if (!assignment) return c.json({ ok: false, error: "A fotó nincs ebben a kollekcióban." }, 404);
     await c.env.DB.batch([
-      c.env.DB.prepare(
-        "DELETE FROM collection_photo_assignments WHERE collection_id = ? AND photo_id = ?"
-      ).bind(collectionId, photoId),
-      c.env.DB.prepare("DELETE FROM collection_photos WHERE photo_id = ?").bind(photoId),
-      c.env.DB.prepare(
-        `WITH RECURSIVE memberships(collection_id, photo_id) AS (
-           SELECT collection_id, photo_id FROM collection_photo_assignments WHERE photo_id = ?
-           UNION
-           SELECT parent.id, memberships.photo_id
-           FROM collections parent
-           JOIN memberships ON parent.id = (
-             SELECT parent_id FROM collections WHERE id = memberships.collection_id
-           )
-           WHERE parent.user_id = 'owner'
-         )
-         INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
-         SELECT collection_id, photo_id FROM memberships`
-      ).bind(photoId),
-      c.env.DB.prepare(
-        `INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
-         SELECT 'inbox', ? WHERE NOT EXISTS (
-           SELECT 1 FROM collection_photo_assignments WHERE photo_id = ?
-         )`
-      ).bind(photoId, photoId)
+      c.env.DB.prepare("DELETE FROM collection_photo_assignments WHERE collection_id = ? AND photo_id = ?").bind(collectionId, photoId),
+      c.env.DB.prepare("DELETE FROM collection_photos WHERE collection_id = ? AND photo_id = ?").bind(collectionId, photoId),
+      c.env.DB.prepare(`INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
+        SELECT 'inbox', ? WHERE NOT EXISTS (SELECT 1 FROM collection_photo_assignments WHERE photo_id = ?)`).bind(photoId, photoId)
     ]);
     return c.json({ ok: true });
   } catch {
