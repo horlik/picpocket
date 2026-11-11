@@ -46,7 +46,7 @@ const title = "PicPocket";
       .empty-mark { width: 54px; height: 54px; margin: 0 auto 22px; border: 1px solid #444; border-radius: 15px; display: grid; place-items: center; color: #999; font-size: 24px; }
       .empty h3 { margin: 0 0 10px; font-size: 20px; }
       .empty p { margin: 0; font-size: 14px; }
-      .category-panel { margin-top: 28px; padding: 22px; border: 1px solid #292929; border-radius: 14px; }
+      .collection-panel { margin-top: 28px; padding: 22px; border: 1px solid #292929; border-radius: 14px; }\n      .collection-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; }\n      .collection-head h3 { margin: 0; font-size: 17px; }\n      .collection-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; gap: 10px; margin: 0 0 16px; }\n      .collection-list { display: grid; gap: 8px; }\n      .collection-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px; background: #191919; border-radius: 8px; }\n      .collection-item.system { border: 1px solid #454545; }\n      .collection-meta { color: #888; font-size: 12px; margin-left: 8px; }\n      .collection-status { min-height: 20px; color: #999; font-size: 12px; }\n      .category-panel { margin-top: 28px; padding: 22px; border: 1px solid #292929; border-radius: 14px; }
       .category-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 18px; }
       .category-head h3 { margin: 0; font-size: 17px; }
       .category-form { display: flex; gap: 10px; margin: 0 0 16px; }
@@ -58,7 +58,7 @@ const title = "PicPocket";
       .category-status { min-height: 20px; color: #999; font-size: 12px; }
       .notice { margin-top: 20px; padding: 14px 16px; border-radius: 9px; background: #1b1b1b; color: #999; font-size: 12px; line-height: 1.6; }
       footer { color: #555; font-size: 11px; margin-top: 52px; }
-      @media (max-width: 640px) { .category-form { flex-direction: column; } .category-form input { max-width: none; } .category-head { align-items: flex-start; } .category-item { align-items: flex-start; flex-direction: column; } header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; } .search { width: 100%; } .empty { min-height: 320px; } }
+      @media (max-width: 640px) { .collection-form { grid-template-columns: 1fr; } .collection-item { align-items: flex-start; flex-direction: column; } .category-form { flex-direction: column; } .category-form input { max-width: none; } .category-head { align-items: flex-start; } .category-item { align-items: flex-start; flex-direction: column; } header { height: 64px; } .header-note { display: none; } .content { width: calc(100% - 32px); padding-top: 36px; } .content-top { align-items: stretch; flex-direction: column; } .toolbar { width: 100%; } .search { width: 100%; } .empty { min-height: 320px; } }
     </style>
   </head>
   <body>
@@ -103,6 +103,25 @@ const title = "PicPocket";
             <p class="muted">A galéria készen áll. A képfeltöltés a privát objektumtároló beállítása után lesz elérhető.</p>
           </div>
         </section>
+
+        <section class="collection-panel" aria-labelledby="collection-title">
+          <div class="collection-head">
+            <div>
+              <div class="eyebrow">Fotók rendszerezése</div>
+              <h3 id="collection-title">Kollekciók</h3>
+            </div>
+            <span class="muted" id="collection-count"></span>
+          </div>
+          <form class="collection-form" id="collection-form">
+            <input id="collection-title-input" type="text" maxlength="100" placeholder="Új kollekció neve" aria-label="Új kollekció neve" required />
+            <select id="collection-parent" aria-label="Szülőkollekció">
+              <option value="">Felső szint</option>
+            </select>
+            <button class="button" type="submit" id="collection-submit">Létrehozás</button>
+          </form>
+          <div class="collection-list" id="collection-list"></div>
+          <div class="collection-status" id="collection-status" role="status" aria-live="polite"></div>
+        </section>
         <section class="category-panel" aria-labelledby="category-title">
           <div class="category-head">
             <div>
@@ -139,12 +158,20 @@ const title = "PicPocket";
       const categoryList = document.querySelector("#category-list");
       const categoryStatus = document.querySelector("#category-status");
       const categoryCount = document.querySelector("#category-count");
+      const collectionForm = document.querySelector("#collection-form");
+      const collectionTitleInput = document.querySelector("#collection-title-input");
+      const collectionParent = document.querySelector("#collection-parent");
+      const collectionSubmit = document.querySelector("#collection-submit");
+      const collectionList = document.querySelector("#collection-list");
+      const collectionStatus = document.querySelector("#collection-status");
+      const collectionCount = document.querySelector("#collection-count");
+
 
       function setAuthenticated(value) {
         loginView.hidden = value;
         appView.hidden = !value;
         message.textContent = "";
-        if (value) { loadGallery(); loadCategories(); }
+        if (value) { loadGallery(); loadCategories(); loadCollections(); }
       }
 
       async function loadGallery() {
@@ -270,7 +297,144 @@ const title = "PicPocket";
         }
       });
 
-      async function checkSession() {
+
+      async function loadCollections() {
+        collectionStatus.textContent = "Kollekciók betöltése…";
+        try {
+          const response = await fetch("/backend/api/collections", { credentials: "same-origin" });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error("A kollekciók nem tölthetők be.");
+          renderCollections(data.collections || []);
+          collectionStatus.textContent = "";
+        } catch {
+          collectionStatus.textContent = "A kollekciók jelenleg nem érhetők el.";
+        }
+      }
+
+      function renderCollections(collections) {
+        collectionList.replaceChildren();
+        collectionCount.textContent = collections.length + " kollekció";
+        collectionParent.replaceChildren();
+        const rootOption = document.createElement("option");
+        rootOption.value = "";
+        rootOption.textContent = "Felső szint";
+        collectionParent.append(rootOption);
+        for (const collection of collections.filter(item => !item.is_system)) {
+          const option = document.createElement("option");
+          option.value = collection.id;
+          option.textContent = collection.title;
+          collectionParent.append(option);
+        }
+
+        const byId = new Map(collections.map(item => [item.id, item]));
+        const depthOf = (item) => {
+          let depth = 0;
+          let parentId = item.parent_id;
+          const visited = new Set([item.id]);
+          while (parentId && byId.has(parentId) && !visited.has(parentId)) {
+            visited.add(parentId);
+            depth += 1;
+            parentId = byId.get(parentId).parent_id;
+          }
+          return depth;
+        };
+
+        for (const collection of collections) {
+          const item = document.createElement("div");
+          item.className = "collection-item" + (collection.is_system ? " system" : "");
+          const info = document.createElement("div");
+          const name = document.createElement("strong");
+          name.textContent = "　".repeat(depthOf(collection)) + collection.title;
+          const meta = document.createElement("span");
+          meta.className = "collection-meta";
+          meta.textContent = collection.is_system ? "Rendszerkollekció" : (collection.photo_count || 0) + " fotó";
+          info.append(name, meta);
+          item.append(info);
+
+          if (!collection.is_system) {
+            const actions = document.createElement("div");
+            actions.className = "category-actions";
+            const rename = document.createElement("button");
+            rename.className = "button secondary";
+            rename.type = "button";
+            rename.textContent = "Átnevezés";
+            rename.addEventListener("click", async () => {
+              const nextTitle = window.prompt("Új kollekciónév:", collection.title);
+              if (nextTitle === null || !nextTitle.trim()) return;
+              await updateCollection(collection, nextTitle.trim());
+            });
+            const remove = document.createElement("button");
+            remove.className = "button secondary";
+            remove.type = "button";
+            remove.textContent = "Törlés";
+            remove.addEventListener("click", async () => {
+              if (!window.confirm('Biztosan törlöd ezt a kollekciót: "' + collection.title + '"? A benne lévő fotók a Beérkezett kollekcióba kerülnek.')) return;
+              await removeCollection(collection.id);
+            });
+            actions.append(rename, remove);
+            item.append(actions);
+          }
+          collectionList.append(item);
+        }
+      }
+
+      async function updateCollection(collection, title) {
+        collectionStatus.textContent = "Mentés…";
+        try {
+          const response = await fetch("/backend/api/collections/" + encodeURIComponent(collection.id), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ title, description: collection.description || "", parentId: collection.parent_id || null })
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A módosítás nem sikerült.");
+          await loadCollections();
+        } catch (error) {
+          collectionStatus.textContent = error instanceof Error ? error.message : "A módosítás nem sikerült.";
+        }
+      }
+
+      async function removeCollection(id) {
+        collectionStatus.textContent = "Törlés…";
+        try {
+          const response = await fetch("/backend/api/collections/" + encodeURIComponent(id), {
+            method: "DELETE",
+            credentials: "same-origin"
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A törlés nem sikerült.");
+          await loadCollections();
+        } catch (error) {
+          collectionStatus.textContent = error instanceof Error ? error.message : "A törlés nem sikerült.";
+        }
+      }
+
+      collectionForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const title = collectionTitleInput.value.trim();
+        if (!title) return;
+        collectionSubmit.disabled = true;
+        collectionStatus.textContent = "Létrehozás…";
+        try {
+          const response = await fetch("/backend/api/collections", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ title, parentId: collectionParent.value || null })
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A kollekció létrehozása nem sikerült.");
+          collectionTitleInput.value = "";
+          collectionParent.value = "";
+          await loadCollections();
+        } catch (error) {
+          collectionStatus.textContent = error instanceof Error ? error.message : "A kollekció létrehozása nem sikerült.";
+        } finally {
+          collectionSubmit.disabled = false;
+        }
+      });
+\n      async function checkSession() {
         try {
           const response = await fetch("/backend/auth/me", { credentials: "same-origin" });
           const data = await response.json();
