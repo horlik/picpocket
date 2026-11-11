@@ -97,10 +97,15 @@ const title = "PicPocket – Adminisztráció";
           <div class="collection-head"><div><div class="eyebrow">Fotók rendszerezése</div><h3 id="collection-title">Kollekciók</h3></div><span class="muted" id="collection-count"></span></div>
           <form class="collection-form" id="collection-form">
             <input id="collection-title-input" type="text" maxlength="100" placeholder="Új kollekció neve" aria-label="Új kollekció neve" required />
-            <select id="collection-parent" aria-label="Szülőkollekció"><option value="">Felső szint</option></select>
+            <select id="collection-folder" aria-label="Mappa"><option value="">Nincs mappa</option></select>
             <button class="button" type="submit" id="collection-submit">Létrehozás</button>
           </form>
           <div class="collection-list" id="collection-list"></div>
+          <div class="collection-status" id="collection-status" role="status" aria-live="polite"></div>
+          <div class="collection-head" style="margin-top:18px"><h3>Mappák</h3><span class="muted" id="folder-count"></span></div>
+          <form class="category-form" id="folder-form"><input id="folder-title" type="text" maxlength="80" placeholder="Új mappa neve" required /><button class="button" type="submit">Mappa létrehozása</button></form>
+          <div class="collection-list" id="folder-list"></div>
+          <div class="collection-status" id="folder-status" role="status" aria-live="polite"></div>
           <div class="collection-status" id="collection-status" role="status" aria-live="polite"></div>
         </section>
         <section class="category-panel" aria-labelledby="category-title">
@@ -139,7 +144,13 @@ const title = "PicPocket – Adminisztráció";
       const categoryCount = document.querySelector("#category-count");
       const collectionForm = document.querySelector("#collection-form");
       const collectionTitleInput = document.querySelector("#collection-title-input");
-      const collectionParent = document.querySelector("#collection-parent");
+      const collectionFolder = document.querySelector("#collection-folder");
+      const folderForm = document.querySelector("#folder-form");
+      const folderTitle = document.querySelector("#folder-title");
+      const folderList = document.querySelector("#folder-list");
+      const folderStatus = document.querySelector("#folder-status");
+      const folderCount = document.querySelector("#folder-count");
+      let collectionFolders = [];
       const collectionSubmit = document.querySelector("#collection-submit");
       const collectionList = document.querySelector("#collection-list");
       const collectionStatus = document.querySelector("#collection-status");
@@ -246,18 +257,18 @@ const title = "PicPocket – Adminisztráció";
         try {
           const response = await fetch("/backend/api/collections", { credentials: "same-origin" }); const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A kollekciók nem tölthetők be.");
-          renderCollections(data.collections || []); collectionStatus.textContent = "";
+          const folderResponse = await fetch("/backend/api/collection-folders", { credentials: "same-origin" }); const folderData = await folderResponse.json();
+          if (!folderResponse.ok || folderData.ok !== true) throw new Error("A mappák nem tölthetők be.");
+          collectionFolders = folderData.folders || []; renderCollections(data.collections || []); renderFolders(); collectionStatus.textContent = "";
         } catch { collectionStatus.textContent = "A kollekciók jelenleg nem érhetők el."; }
       }
       function renderCollections(collections) {
         collectionList.replaceChildren(); collectionCount.textContent = collections.length + " kollekció";
-        collectionParent.replaceChildren(); const rootOption = document.createElement("option"); rootOption.value = ""; rootOption.textContent = "Felső szint"; collectionParent.append(rootOption);
-        for (const collection of collections.filter(item => !item.is_system)) { const option = document.createElement("option"); option.value = collection.id; option.textContent = collection.title; collectionParent.append(option); }
-        const byId = new Map(collections.map(item => [item.id, item]));
-        const depthOf = (item) => { let depth = 0; let parentId = item.parent_id; const visited = new Set([item.id]); while (parentId && byId.has(parentId) && !visited.has(parentId)) { visited.add(parentId); depth++; parentId = byId.get(parentId).parent_id; } return depth; };
+        collectionFolder.replaceChildren(); const noFolder = document.createElement("option"); noFolder.value = ""; noFolder.textContent = "Nincs mappa"; collectionFolder.append(noFolder);
+        for (const folder of collectionFolders) { const option = document.createElement("option"); option.value = folder.id; option.textContent = folder.title; collectionFolder.append(option); }
         for (const collection of collections) {
           const item = document.createElement("div"); item.className = "collection-item" + (collection.is_system ? " system" : "");
-          const info = document.createElement("div"); const name = document.createElement("strong"); name.textContent = "　".repeat(depthOf(collection)) + collection.title;
+          const info = document.createElement("div"); const name = document.createElement("strong"); name.textContent = collection.title + (collection.folder_title ? " · " + collection.folder_title : "");
           const meta = document.createElement("span"); meta.className = "collection-meta"; meta.textContent = collection.is_system ? "Rendszerkollekció" : (collection.photo_count || 0) + " fotó";
           info.append(name, meta); item.append(info);
           if (!collection.is_system) {
@@ -271,10 +282,42 @@ const title = "PicPocket – Adminisztráció";
           collectionList.append(item);
         }
       }
+      function renderFolders() {
+        folderList.replaceChildren(); folderCount.textContent = collectionFolders.length + " mappa";
+        for (const folder of collectionFolders) {
+          const item = document.createElement("div"); item.className = "collection-item";
+          const info = document.createElement("div"); const name = document.createElement("strong"); name.textContent = folder.title;
+          const meta = document.createElement("span"); meta.className = "collection-meta"; meta.textContent = (folder.collection_count || 0) + " kollekció";
+          info.append(name, meta);
+          const actions = document.createElement("div"); actions.className = "category-actions";
+          const rename = document.createElement("button"); rename.className = "button secondary"; rename.type = "button"; rename.textContent = "Átnevezés";
+          rename.addEventListener("click", async () => { const title = window.prompt("Új mappanév:", folder.title); if (title?.trim()) await saveFolder(folder.id, title.trim(), "PATCH"); });
+          const remove = document.createElement("button"); remove.className = "button secondary"; remove.type = "button"; remove.textContent = "Törlés";
+          remove.addEventListener("click", async () => { if (window.confirm('Törlöd a(z) "' + folder.title + '" mappát? A kollekciók mappán kívül maradnak.')) await saveFolder(folder.id, "", "DELETE"); });
+          actions.append(rename, remove); item.append(info, actions); folderList.append(item);
+        }
+      }
+      async function saveFolder(id, title, method) {
+        folderStatus.textContent = "Mentés…";
+        try {
+          const response = await fetch("/backend/api/collection-folders" + (id ? "/" + encodeURIComponent(id) : ""), {
+            method, credentials: "same-origin",
+            headers: method === "DELETE" ? undefined : { "Content-Type": "application/json" },
+            body: method === "DELETE" ? undefined : JSON.stringify({ title })
+          });
+          const data = await response.json(); if (!response.ok || data.ok !== true) throw new Error(data.error || "A mappa módosítása nem sikerült.");
+          folderStatus.textContent = ""; await loadCollections();
+        } catch (error) { folderStatus.textContent = error instanceof Error ? error.message : "A mappa módosítása nem sikerült."; }
+      }
+      folderForm.addEventListener("submit", async (event) => {
+        event.preventDefault(); const title = folderTitle.value.trim(); if (!title) return;
+        await saveFolder("", title, "POST"); if (!folderStatus.textContent) folderTitle.value = "";
+      });
+
       async function updateCollection(collection, title) {
         collectionStatus.textContent = "Mentés…";
         try {
-          const response = await fetch("/backend/api/collections/" + encodeURIComponent(collection.id), { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ title, description: collection.description || "", parentId: collection.parent_id || null }) });
+          const response = await fetch("/backend/api/collections/" + encodeURIComponent(collection.id), { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ title, description: collection.description || "", folderId: collection.folder_id || null }) });
           const data = await response.json(); if (!response.ok || data.ok !== true) throw new Error(data.error || "A módosítás nem sikerült."); await loadCollections();
         } catch (error) { collectionStatus.textContent = error instanceof Error ? error.message : "A módosítás nem sikerült."; }
       }
@@ -288,9 +331,9 @@ const title = "PicPocket – Adminisztráció";
       collectionForm.addEventListener("submit", async (event) => {
         event.preventDefault(); const title = collectionTitleInput.value.trim(); if (!title) return; collectionSubmit.disabled = true; collectionStatus.textContent = "Létrehozás…";
         try {
-          const response = await fetch("/backend/api/collections", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ title, parentId: collectionParent.value || null }) });
+          const response = await fetch("/backend/api/collections", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ title, folderId: collectionFolder.value || null }) });
           const data = await response.json(); if (!response.ok || data.ok !== true) throw new Error(data.error || "A kollekció létrehozása nem sikerült.");
-          collectionTitleInput.value = ""; collectionParent.value = ""; await loadCollections();
+          collectionTitleInput.value = ""; collectionFolder.value = ""; await loadCollections();
         } catch (error) { collectionStatus.textContent = error instanceof Error ? error.message : "A kollekció létrehozása nem sikerült."; }
         finally { collectionSubmit.disabled = false; }
       });
