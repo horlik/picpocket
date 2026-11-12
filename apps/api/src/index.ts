@@ -564,14 +564,25 @@ app.get("/api/gallery", async (c) => {
     const countSql = `SELECT COUNT(*) AS total FROM photos p WHERE ${conditions.join(" AND ")}`;
     const countResult = await c.env.DB.prepare(countSql).bind(...bindings).first<{ total: number }>();
     const total = Number(countResult?.total ?? 0);
+    const isTitleSort = requestedSort === "title_asc" || requestedSort === "title_desc";
     const sql = `SELECT p.id, p.original_filename AS filename, p.title, p.description, p.rating,
                         p.width, p.height, p.taken_at, p.uploaded_at, p.processing_status,
                         p.camera_make, p.camera_model, p.lens_model, p.focal_length,
                         p.aperture, p.shutter_speed, p.iso, p.flag_status, p.color_label
                  FROM photos p WHERE ${conditions.join(" AND ")}
-                 ORDER BY ${orderBy}, p.id ASC LIMIT ${pageSize} OFFSET ${offset}`;
+                 ORDER BY ${isTitleSort ? "p.id ASC" : orderBy + ", p.id ASC"}${isTitleSort ? "" : ` LIMIT ${pageSize} OFFSET ${offset}`}`;
     const result = await c.env.DB.prepare(sql).bind(...bindings).all();
-    return c.json({ ok: true, photos: result.results ?? [], limit: pageSize, offset, total, hasMore: offset + (result.results?.length ?? 0) < total, query: rawSearch, sort: requestedSort in sortOrders ? requestedSort : "taken_desc", storageReady: true });
+    let photos = result.results ?? [];
+    if (isTitleSort) {
+      const collator = new Intl.Collator("hu-HU", { sensitivity: "base", numeric: true });
+      const direction = requestedSort === "title_desc" ? -1 : 1;
+      photos.sort((a, b) => direction * collator.compare(
+        ((a.title as string | null)?.trim() || a.filename || ""),
+        ((b.title as string | null)?.trim() || b.filename || "")
+      ) || String(a.id).localeCompare(String(b.id)));
+      photos = photos.slice(offset, offset + pageSize);
+    }
+    return c.json({ ok: true, photos, limit: pageSize, offset, total, hasMore: offset + photos.length < total, query: rawSearch, sort: requestedSort in sortOrders ? requestedSort : "taken_desc", storageReady: true });
   } catch {
     return c.json({ ok: false, error: "A galéria keresése nem sikerült." }, 503);
   }
