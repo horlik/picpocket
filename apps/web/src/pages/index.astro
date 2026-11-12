@@ -45,14 +45,14 @@ const title = "PicPocket";
       .library-sidebar { position: sticky; top: 18px; min-width: 0; max-height: calc(100vh - 36px); overflow-y: auto; padding: 18px 14px; border: 1px solid #292929; border-radius: 12px; background: #151515; }
       .sidebar-section + .sidebar-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid #292929; }
       .sidebar-section-title { margin: 0 0 12px; color: #888; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
-      .sidebar-tree { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
-      .sidebar-tree .library-filter { display: flex !important; width: 100%; min-width: 0; justify-content: flex-start; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent !important; color: #bbb; font-size: 13px; line-height: 1.35; }
-      .sidebar-tree .library-filter:hover { border-color: #383838; background: #1c1c1c !important; color: #fff; }
-      .sidebar-tree .library-filter.active { border-color: #555; border-left: 3px solid #ddd; padding-left: 8px; background: #242424 !important; color: #fff; font-weight: 600; }
-      .sidebar-folder summary { padding: 8px 9px; color: #bbb; font-size: 12px; cursor: pointer; border-radius: 6px; list-style-position: inside; }
-      .sidebar-folder summary:hover { background: #202020; }
-      .sidebar-folder-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin: 3px 0 8px 14px; padding-left: 9px; border-left: 1px solid #383838; }
-      .sidebar-folder-items > .library-filter { grid-column: 1 / -1; }
+      :global(.sidebar-tree) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+      :global(.sidebar-tree .library-filter) { display: flex !important; width: 100%; min-width: 0; justify-content: flex-start; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent !important; color: #bbb; font-size: 13px; line-height: 1.35; }
+      :global(.sidebar-tree .library-filter:hover) { border-color: #383838; background: #1c1c1c !important; color: #fff; }
+      :global(.sidebar-tree .library-filter.active) { border-color: #555; border-left: 3px solid #ddd; padding-left: 8px; background: #242424 !important; color: #fff; font-weight: 600; }
+      :global(.sidebar-folder summary) { display: block; padding: 8px 9px; color: #bbb; font-size: 12px; cursor: pointer; border-radius: 6px; list-style-position: inside; }
+      :global(.sidebar-folder summary:hover) { background: #202020; }
+      :global(.sidebar-folder-items) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin: 3px 0 8px 14px; padding-left: 9px; border-left: 1px solid #383838; }
+      :global(.sidebar-folder-items > .library-filter) { grid-column: 1 / -1; }
       .sidebar-mobile-head, .mobile-library-bar, .sidebar-backdrop { display: none; }
       .library-content { min-width: 0; }
 
