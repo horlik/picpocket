@@ -455,29 +455,30 @@ const title = "PicPocket";
         });
         updateBulkToolbar();
       }
-      async function runBulkRequest(label, requestForPhoto) {
+      async function runBulkRequest(label, url, method, payload) {
         if (bulkBusy || selectedPhotoIds.size === 0) return;
         const ids = Array.from(selectedPhotoIds);
         bulkBusy = true;
         bulkToolbar.querySelectorAll("button, select").forEach(control => control.disabled = true);
-        galleryStatus.textContent = label + "…";
-        let succeeded = 0;
-        const failures = [];
-        for (const id of ids) {
-          try {
-            const response = await requestForPhoto(id);
-            const data = await response.json();
-            if (!response.ok || data.ok !== true) throw new Error(data.error || "A művelet nem sikerült.");
-            succeeded++;
-          } catch (error) {
-            failures.push(error instanceof Error ? error.message : "Ismeretlen hiba");
-          }
+        galleryStatus.textContent = label + " (" + ids.length + " fotó)…";
+        try {
+          const response = await fetch(url, {
+            method, credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...payload, photoIds: ids })
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A művelet nem sikerült.");
+          const processed = Number.isFinite(data.processed) ? data.processed : ids.length;
+          clearPhotoSelection();
+          await loadGallery();
+          galleryStatus.textContent = processed + " / " + ids.length + " fotón sikerült a művelet.";
+        } catch (error) {
+          galleryStatus.textContent = error instanceof Error ? error.message : "A csoportos művelet nem sikerült.";
+        } finally {
+          bulkBusy = false;
+          updateBulkToolbar();
         }
-        bulkBusy = false;
-        clearPhotoSelection();
-        await loadGallery();
-        if (failures.length) galleryStatus.textContent = succeeded + " fotón sikerült, " + failures.length + " fotónál hiba történt: " + failures[0];
-        else galleryStatus.textContent = succeeded + " fotó frissítve.";
       }
       bulkSelectLoaded.addEventListener("click", async () => {
         if (bulkBusy) return;
@@ -516,20 +517,16 @@ const title = "PicPocket";
       bulkAddCollection.addEventListener("click", () => {
         const collectionId = bulkCollection.value;
         if (!collectionId) return;
-        runBulkRequest("Kollekciók frissítése", id => fetch("/backend/api/collections/" + encodeURIComponent(collectionId) + "/photos", {
-          method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photoId: id })
-        }));
+        runBulkRequest("Kollekcióhoz adás", "/backend/api/bulk/collections/" + encodeURIComponent(collectionId) + "/photos", "POST", {});
       });
       bulkSetCategory.addEventListener("click", () => {
         const categoryId = bulkCategory.value;
         if (!categoryId) return;
-        runBulkRequest("Kategóriák módosítása", id => fetch("/backend/api/photos/" + encodeURIComponent(id) + "/category", {
-          method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoryId })
-        }));
+        runBulkRequest("Kategóriák módosítása", "/backend/api/bulk/photos/category", "PATCH", { categoryId });
       });
       bulkTrash.addEventListener("click", () => {
         if (!window.confirm(selectedPhotoIds.size + " kijelölt fotó a lomtárba kerül. Folytatod?")) return;
-        runBulkRequest("Fotók áthelyezése a lomtárba", id => fetch("/backend/api/photos/" + encodeURIComponent(id), { method: "DELETE", credentials: "same-origin" }));
+        runBulkRequest("Lomtárba helyezés", "/backend/api/bulk/photos/trash", "POST", {});
       });
 
       const galleryMoreWrap = document.querySelector("#gallery-more-wrap");
