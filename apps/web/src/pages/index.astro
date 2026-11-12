@@ -473,7 +473,7 @@ const title = "PicPocket";
           if (!response.ok || data.ok !== true) throw new Error(data.error || "A művelet nem sikerült.");
           const processed = Number.isFinite(data.processed) ? data.processed : ids.length;
           clearPhotoSelection();
-          await loadGallery();
+          await Promise.all([loadLibraryNavigation(), loadGallery()]);
           galleryStatus.textContent = processed + " / " + ids.length + " fotón sikerült a művelet.";
         } catch (error) {
           galleryStatus.textContent = error instanceof Error ? error.message : "A csoportos művelet nem sikerült.";
