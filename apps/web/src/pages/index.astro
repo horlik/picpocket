@@ -455,6 +455,12 @@ const title = "PicPocket";
           allCategories.type = "button"; allCategories.className = "library-filter" + (!activeCategoryId ? " active" : "");
           allCategories.dataset.category = ""; allCategories.textContent = "Minden kategória";
           galleryCategories.append(allCategories);
+          const uncategorized = document.createElement("button");
+          uncategorized.type = "button";
+          uncategorized.className = "library-filter" + (activeCategoryId === "uncategorized" ? " active" : "");
+          uncategorized.dataset.category = "uncategorized";
+          uncategorized.textContent = "Nem besorolt";
+          galleryCategories.append(uncategorized);
           for (const category of categoryData.categories || []) {
             const button = document.createElement("button");
             button.type = "button"; button.className = "library-filter" + (activeCategoryId === category.id ? " active" : "");
