@@ -470,11 +470,15 @@ app.get("/api/photos/:id/content", async (c) => {
     const object = await c.env.BUCKET.get(photo.object_key);
     if (!object) return c.json({ ok: false, error: "A képfájl nem található a tárhelyen." }, 404);
 
+    const download = c.req.query("download") === "1";
+    const encodedFilename = encodeURIComponent(photo.original_filename || "picpocket-foto.jpg");
+    const disposition = download ? "attachment" : "inline";
+    const contentDisposition = disposition + "; filename=\"photo.jpg\"; filename*=UTF-8" + String.fromCharCode(39, 39) + encodedFilename;
     return new Response(object.body, {
       headers: {
         "Content-Type": "image/jpeg",
         "Content-Length": String(object.size),
-        "Content-Disposition": `inline; filename="photo.jpg"`,
+        "Content-Disposition": contentDisposition,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff"
       }
