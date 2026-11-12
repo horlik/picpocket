@@ -734,6 +734,58 @@ app.patch("/api/photos/:id/category", async (c) => {
   }
 });
 
+app.patch("/api/bulk/photos/category", async (c) => {
+  let body: { photoIds?: unknown; categoryId?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
+  if (!Array.isArray(body.photoIds) || body.photoIds.length === 0 || body.photoIds.length > 1000 ||
+      body.photoIds.some((id) => typeof id !== "string" || !id) ||
+      (body.categoryId !== null && typeof body.categoryId !== "string")) {
+    return c.json({ ok: false, error: "Érvénytelen fotólista vagy kategória." }, 400);
+  }
+  const photoIds = [...new Set(body.photoIds as string[])];
+  const categoryId = body.categoryId as string | null;
+  try {
+    if (categoryId) {
+      const category = await c.env.DB.prepare("SELECT id FROM categories WHERE id = ? AND user_id = 'owner'").bind(categoryId).first();
+      if (!category) return c.json({ ok: false, error: "A kategória nem található." }, 404);
+    }
+    let processed = 0;
+    for (let i = 0; i < photoIds.length; i += 100) {
+      const statements = photoIds.slice(i, i + 100).map((id) =>
+        c.env.DB.prepare("UPDATE photos SET category_id = ? WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL").bind(categoryId, id)
+      );
+      const results = await c.env.DB.batch(statements);
+      processed += results.filter((result) => (result.meta.changes ?? 0) > 0).length;
+    }
+    return c.json({ ok: true, requested: photoIds.length, processed });
+  } catch {
+    return c.json({ ok: false, error: "A fotók kategóriájának módosítása nem sikerült." }, 503);
+  }
+});
+
+app.post("/api/bulk/photos/trash", async (c) => {
+  let body: { photoIds?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
+  if (!Array.isArray(body.photoIds) || body.photoIds.length === 0 || body.photoIds.length > 1000 ||
+      body.photoIds.some((id) => typeof id !== "string" || !id)) {
+    return c.json({ ok: false, error: "Érvénytelen fotólista (1–1000 azonosító szükséges)." }, 400);
+  }
+  const photoIds = [...new Set(body.photoIds as string[])];
+  try {
+    let processed = 0;
+    for (let i = 0; i < photoIds.length; i += 100) {
+      const statements = photoIds.slice(i, i + 100).map((id) =>
+        c.env.DB.prepare("UPDATE photos SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL").bind(id)
+      );
+      const results = await c.env.DB.batch(statements);
+      processed += results.filter((result) => (result.meta.changes ?? 0) > 0).length;
+    }
+    return c.json({ ok: true, requested: photoIds.length, processed });
+  } catch {
+    return c.json({ ok: false, error: "A fotók lomtárba helyezése nem sikerült." }, 503);
+  }
+});
+
 app.patch("/api/photos/:id/rating", async (c) => {
   let body: { rating?: unknown };
   try { body = await c.req.json(); }
@@ -1046,6 +1098,40 @@ app.post("/api/collections/:id/photos", async (c) => {
     return c.json({ ok: true });
   } catch {
     return c.json({ ok: false, error: "A fotó hozzárendelése nem sikerült." }, 503);
+  }
+});
+
+app.post("/api/bulk/collections/:id/photos", async (c) => {
+  let body: { photoIds?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
+  if (!Array.isArray(body.photoIds) || body.photoIds.length === 0 || body.photoIds.length > 1000 ||
+      body.photoIds.some((id) => typeof id !== "string" || !id)) {
+    return c.json({ ok: false, error: "Érvénytelen fotólista (1–1000 azonosító szükséges)." }, 400);
+  }
+  const photoIds = [...new Set(body.photoIds as string[])];
+  const collectionId = c.req.param("id");
+  try {
+    await ensureInboxCollection(c.env.DB);
+    const collection = await c.env.DB.prepare("SELECT id, is_system FROM collections WHERE id = ? AND user_id = 'owner'").bind(collectionId).first<{id:string;is_system:number}>();
+    if (!collection) return c.json({ ok: false, error: "A kollekció nem található." }, 404);
+    if (collection.is_system) return c.json({ ok: false, error: "A Beérkezett kollekcióba nem lehet kézzel fotót rendelni." }, 400);
+    let changed = 0;
+    for (let i = 0; i < photoIds.length; i += 100) {
+      const chunk = photoIds.slice(i, i + 100);
+      const statements = chunk.flatMap((photoId) => [
+        c.env.DB.prepare(`INSERT OR IGNORE INTO collection_photo_assignments (collection_id, photo_id)
+          SELECT ?, id FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL`).bind(collectionId, photoId),
+        c.env.DB.prepare(`DELETE FROM collection_photos WHERE collection_id = 'inbox' AND photo_id = ?
+          AND EXISTS (SELECT 1 FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL)`).bind(photoId, photoId),
+        c.env.DB.prepare(`INSERT OR IGNORE INTO collection_photos (collection_id, photo_id)
+          SELECT ?, id FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL`).bind(collectionId, photoId)
+      ]);
+      const results = await c.env.DB.batch(statements);
+      changed += results.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0);
+    }
+    return c.json({ ok: true, requested: photoIds.length, processed: photoIds.length });
+  } catch {
+    return c.json({ ok: false, error: "A fotók kollekcióhoz rendelése nem sikerült." }, 503);
   }
 });
 
