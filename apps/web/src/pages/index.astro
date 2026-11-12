@@ -201,6 +201,8 @@ const title = "PicPocket";
       .exif-panel h4 { margin: 0 0 10px; color: #ddd; font-size: 12px; font-weight: 600; }
       .exif-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 7px 12px; color: #999; font-size: 11px; }
       .exif-grid strong { color: #e0e0e0; font-weight: 550; text-align: right; overflow-wrap: anywhere; }
+      .detail-toolbar-actions { display: flex; align-items: center; gap: 8px; }
+      .detail-toolbar-actions a { text-decoration: none; }
       .detail-status { min-height: 22px; color: #aaa; font-size: 12px; }
       @media (max-width: 760px) {
         .photo-detail { display: block; height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
@@ -300,7 +302,7 @@ const title = "PicPocket";
         </div>
         <section class="photo-detail" id="photo-detail" role="dialog" aria-modal="true" aria-label="Fotó részletei" hidden>
           <div class="detail-stage">
-            <div class="detail-toolbar"><span class="muted" id="detail-position"></span><button class="button secondary" id="detail-close" type="button">Bezárás ✕</button></div>
+            <div class="detail-toolbar"><span class="muted" id="detail-position"></span><div class="detail-toolbar-actions"><a class="button secondary" id="detail-download" href="#" download>Letöltés ↓</a><button class="button secondary" id="detail-close" type="button">Bezárás ✕</button></div></div>
             <div class="detail-image-wrap"><img class="detail-image" id="detail-image" alt="" /></div>
             <div class="detail-navigation">
               <button class="button secondary" id="detail-prev" type="button">← Előző</button>
@@ -405,6 +407,7 @@ const title = "PicPocket";
       const detailImage = document.querySelector("#detail-image");
       const detailPosition = document.querySelector("#detail-position");
       const detailClose = document.querySelector("#detail-close");
+      const detailDownload = document.querySelector("#detail-download");
       const detailPrev = document.querySelector("#detail-prev");
       const detailNext = document.querySelector("#detail-next");
       const detailForm = document.querySelector("#detail-form");
@@ -896,7 +899,10 @@ const title = "PicPocket";
         if (!photo) return;
         detailStatus.textContent = "Adatok betöltése…";
         detailPosition.textContent = (currentPhotoIndex + 1) + " / " + galleryPhotos.length;
-        detailImage.src = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/content";
+        const contentUrl = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/content";
+        detailImage.src = contentUrl;
+        detailDownload.href = contentUrl;
+        detailDownload.download = photo.filename || photo.title || "picpocket-foto.jpg";
         detailImage.alt = photo.title || photo.filename || "Fotó";
         detailPrev.disabled = currentPhotoIndex <= 0;
         detailNext.disabled = currentPhotoIndex >= galleryPhotos.length - 1;
@@ -1081,9 +1087,20 @@ const title = "PicPocket";
       detailNext.addEventListener("click", async () => { if (currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); } });
       document.addEventListener("keydown", async (event) => {
         if (photoDetail.hidden) return;
-        if (event.key === "Escape") closePhoto();
-        if (event.key === "ArrowLeft" && currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto(); }
-        if (event.key === "ArrowRight" && currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); }
+        if (event.key === "Escape") { closePhoto(); return; }
+        const target = event.target;
+        const isEditingField = target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName));
+        if (isEditingField || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === "ArrowLeft" && currentPhotoIndex > 0) {
+          event.preventDefault();
+          currentPhotoIndex--;
+          await showCurrentPhoto();
+        }
+        if (event.key === "ArrowRight" && currentPhotoIndex < galleryPhotos.length - 1) {
+          event.preventDefault();
+          currentPhotoIndex++;
+          await showCurrentPhoto();
+        }
       });
       detailForm.addEventListener("submit", async (event) => {
         event.preventDefault();
