@@ -519,7 +519,9 @@ app.get("/api/gallery", async (c) => {
       conditions.push("EXISTS (SELECT 1 FROM collection_photos cp_filter WHERE cp_filter.photo_id = p.id AND cp_filter.collection_id = ?)");
       bindings.push(collectionId);
     }
-    if (categoryId) {
+    if (categoryId === "uncategorized") {
+      conditions.push("p.category_id IS NULL");
+    } else if (categoryId) {
       conditions.push("p.category_id = ?");
       bindings.push(categoryId);
     }
