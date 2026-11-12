@@ -307,7 +307,7 @@ const title = "PicPocket";
         </section>
         <div class="bulk-toolbar" id="bulk-toolbar" hidden>
           <span class="bulk-count" id="bulk-count">0 fotó kijelölve</span>
-          <button class="button secondary" id="bulk-select-loaded" type="button">Betöltöttek kijelölése</button>
+          <button class="button secondary" id="bulk-select-loaded" type="button">Összes találat kijelölése</button>
           <select id="bulk-collection" aria-label="Kollekció kiválasztása"><option value="">Kollekcióba helyezés…</option></select>
           <button class="button secondary" id="bulk-add-collection" type="button">Hozzáadás</button>
           <select id="bulk-category" aria-label="Kategória kiválasztása"><option value="">Kategória módosítása…</option></select>
@@ -479,8 +479,36 @@ const title = "PicPocket";
         if (failures.length) galleryStatus.textContent = succeeded + " fotón sikerült, " + failures.length + " fotónál hiba történt: " + failures[0];
         else galleryStatus.textContent = succeeded + " fotó frissítve.";
       }
-      bulkSelectLoaded.addEventListener("click", () => {
-        galleryPhotos.forEach(photo => setPhotoSelected(photo.id, true));
+      bulkSelectLoaded.addEventListener("click", async () => {
+        if (bulkBusy) return;
+        bulkSelectLoaded.disabled = true;
+        galleryStatus.textContent = "A keresés összes fotójának kijelölése…";
+        try {
+          const params = new URLSearchParams();
+          if (activeSearch) params.set("q", activeSearch);
+          if (activeCollectionId) params.set("collectionId", activeCollectionId);
+          if (activeCategoryId) params.set("categoryId", activeCategoryId);
+          if (gallerySort.value) params.set("sort", gallerySort.value);
+          params.set("idsOnly", "1");
+          const response = await fetch("/backend/api/gallery?" + params.toString(), { credentials: "same-origin" });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true || !Array.isArray(data.photoIds)) throw new Error(data.error || "A találatok nem jelölhetők ki.");
+          selectedPhotoIds.clear();
+          for (const id of data.photoIds) selectedPhotoIds.add(id);
+          lastSelectedPhotoId = "";
+          photoGrid.querySelectorAll(".photo-card").forEach(card => {
+            const selected = selectedPhotoIds.has(card.dataset.photoId);
+            card.classList.toggle("is-selected", selected);
+            const checkbox = card.querySelector(".photo-select input");
+            if (checkbox) checkbox.checked = selected;
+          });
+          updateBulkToolbar();
+          galleryStatus.textContent = data.total + " fotó kijelölve a teljes szűrt találati listából.";
+        } catch (error) {
+          galleryStatus.textContent = error instanceof Error ? error.message : "A találatok nem jelölhetők ki.";
+        } finally {
+          bulkSelectLoaded.disabled = false;
+        }
       });
       bulkClear.addEventListener("click", clearPhotoSelection);
       bulkCollection.addEventListener("change", updateBulkToolbar);
