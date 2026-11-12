@@ -184,8 +184,16 @@ const title = "PicPocket";
       .icon-button:disabled { opacity: .5; cursor: wait; }
       .photo-card-actions { display: flex; justify-content: flex-end; padding: 4px 8px 8px; }
       .detail-collections { display: grid; gap: 8px; margin: 6px 0 16px; }
-      .detail-collection-option { display: flex; align-items: center; gap: 9px; color: #bbb; font-size: 13px; }
-      .detail-collection-option input { width: 16px; height: 16px; margin: 0; accent-color: #ddd; }
+      .detail-collection-option { display: flex; align-items: center; gap: 9px; color: #bbb; font-size: 12px; padding: 5px 8px; border-radius: 6px; }
+      .detail-collection-option:hover { background: #202020; }
+      .detail-collection-option input { width: 15px; height: 15px; margin: 0; accent-color: #ddd; }
+      .detail-collection-folder { margin: 3px 0; border-radius: 7px; background: #191919; }
+      .detail-collection-folder summary { position: relative; padding: 8px 10px 8px 28px; color: #ddd; font-size: 12px; cursor: pointer; list-style: none; }
+      .detail-collection-folder summary::-webkit-details-marker { display: none; }
+      .detail-collection-folder summary::before { content: "›"; position: absolute; left: 11px; top: 5px; color: #888; font-size: 17px; transform: rotate(0); transition: transform .15s ease; }
+      .detail-collection-folder[open] summary::before { transform: rotate(90deg); }
+      .detail-collection-folder-items { padding: 0 7px 7px 14px; }
+      .detail-collection-unfiled-title { margin: 10px 0 4px; color: #777; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
       .detail-meta { margin-top: 18px; padding: 12px 13px; border: 1px solid #2c2c2c; border-radius: 9px; background: #191919; color: #999; font-size: 11px; line-height: 1.8; overflow-wrap: anywhere; white-space: pre-line; }
       .exif-panel { margin: 0 0 18px; padding: 0 0 16px; border-bottom: 1px solid #303030; }
       .exif-panel h4 { margin: 0 0 10px; color: #ddd; font-size: 12px; font-weight: 600; }
@@ -414,6 +422,7 @@ const title = "PicPocket";
       const detailNewCollectionAdd = document.querySelector("#detail-new-collection-add");
       let libraryCollections = [];
       let libraryCategories = [];
+      let libraryFolders = [];
       const detailSave = document.querySelector("#detail-save");
       const detailEditToggle = document.querySelector("#detail-edit-toggle");
       let detailEditing = false;
@@ -465,6 +474,7 @@ const title = "PicPocket";
           const folderResponse = await fetch("/backend/api/collection-folders", { credentials: "same-origin" });
           const folderData = await folderResponse.json();
           if (!folderResponse.ok || folderData.ok !== true) throw new Error("A mappák nem tölthetők be.");
+          libraryFolders = folderData.folders || [];
           const openFolderIds = new Set(
             Array.from(galleryCollections.querySelectorAll(".sidebar-folder[open]"))
               .map(item => item.dataset.folderId)
@@ -973,13 +983,24 @@ const title = "PicPocket";
 
       function renderDetailCollections(selectedCollections) {
         const selected = new Set(selectedCollections.map(item => item.id));
+        const openFolderIds = new Set(
+          Array.from(detailCollections.querySelectorAll(".detail-collection-folder[open]"))
+            .map(item => item.dataset.folderId)
+        );
+        const hadFolders = detailCollections.querySelector(".detail-collection-folder") !== null;
         detailCollections.replaceChildren();
-        for (const collection of libraryCollections) {
-          const label = document.createElement("label"); label.className = "detail-collection-option";
-          const checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.checked = selected.has(collection.id);
+
+        const appendCollection = (container, collection) => {
+          const label = document.createElement("label");
+          label.className = "detail-collection-option";
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.checked = selected.has(collection.id);
           checkbox.addEventListener("change", async () => {
-            const photo = galleryPhotos[currentPhotoIndex]; if (!photo) return;
-            checkbox.disabled = true; detailStatus.textContent = "Kollekció mentése…";
+            const photo = galleryPhotos[currentPhotoIndex];
+            if (!photo) return;
+            checkbox.disabled = true;
+            detailStatus.textContent = "Kollekció mentése…";
             try {
               const url = "/backend/api/collections/" + encodeURIComponent(collection.id) + "/photos";
               const response = await fetch(url + (checkbox.checked ? "" : "/" + encodeURIComponent(photo.id)), {
@@ -996,8 +1017,39 @@ const title = "PicPocket";
               detailStatus.textContent = error instanceof Error ? error.message : "A kollekció módosítása nem sikerült.";
             } finally { checkbox.disabled = false; }
           });
-          const name = document.createElement("span"); name.textContent = collection.title;
-          label.append(checkbox, name); detailCollections.append(label);
+          const name = document.createElement("span");
+          name.textContent = collection.title;
+          label.append(checkbox, name);
+          container.append(label);
+        };
+
+        const sortedFolders = [...libraryFolders].sort((a, b) => a.title.localeCompare(b.title, "hu-HU", { sensitivity: "accent" }));
+        for (const folder of sortedFolders) {
+          const collections = libraryCollections
+            .filter(item => item.folder_id === folder.id)
+            .sort((a, b) => a.title.localeCompare(b.title, "hu-HU", { sensitivity: "accent" }));
+          const details = document.createElement("details");
+          details.className = "detail-collection-folder";
+          details.dataset.folderId = folder.id;
+          details.open = openFolderIds.has(folder.id) || (!hadFolders && false);
+          const summary = document.createElement("summary");
+          summary.textContent = folder.title;
+          const items = document.createElement("div");
+          items.className = "detail-collection-folder-items";
+          for (const collection of collections) appendCollection(items, collection);
+          details.append(summary, items);
+          detailCollections.append(details);
+        }
+
+        const unfiled = libraryCollections
+          .filter(item => !item.folder_id)
+          .sort((a, b) => a.title.localeCompare(b.title, "hu-HU", { sensitivity: "accent" }));
+        if (unfiled.length) {
+          const heading = document.createElement("div");
+          heading.className = "detail-collection-unfiled-title";
+          heading.textContent = "Mappán kívül";
+          detailCollections.append(heading);
+          for (const collection of unfiled) appendCollection(detailCollections, collection);
         }
       }
       detailCategory.addEventListener("change", async () => {
