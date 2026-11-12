@@ -147,13 +147,22 @@ const title = "PicPocket";
       .notice { margin-top: 20px; padding: 14px 16px; border-radius: 9px; background: #1b1b1b; color: #999; font-size: 12px; line-height: 1.6; }
       .photo-card img { cursor: zoom-in; }
       .photo-detail { position: fixed; inset: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr) 370px; background: #0d0d0d; }
-      .detail-stage { min-width: 0; min-height: 0; display: grid; grid-template-rows: 48px minmax(0, 1fr) 48px; gap: 10px; padding: 18px 22px; background: radial-gradient(ellipse at center, #1b1b1b 0%, #101010 72%); }
+      .detail-stage { min-width: 0; min-height: 0; display: grid; grid-template-rows: 42px minmax(0, 1fr) auto; gap: 8px; padding: 14px 20px; background: radial-gradient(ellipse at center, #1b1b1b 0%, #101010 72%); }
       .detail-toolbar, .detail-navigation { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
       .detail-toolbar { color: #aaa; border-bottom: 1px solid #292929; padding: 0 2px 10px; }
-      .detail-navigation { border-top: 1px solid #292929; padding: 10px 2px 0; }
-      .detail-navigation .button { min-width: 112px; }
-      .detail-image-wrap { min-height: 0; min-width: 0; display: grid; place-items: center; overflow: auto; padding: 8px; }
-      .detail-image { display: block; max-width: 100%; max-height: calc(100vh - 150px); object-fit: contain; filter: drop-shadow(0 12px 28px rgba(0,0,0,.28)); }
+       .detail-navigation { border-top: 1px solid #292929; padding: 8px 2px 0; min-width: 0; }
+      .detail-navigation .button { min-width: 100px; }
+      .detail-quick-controls { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 12px; }
+      .detail-quick-controls .rating-stars, .detail-quick-controls .photo-label-controls { margin: 0; gap: 1px; }
+      .detail-quick-controls .rating-star, .detail-quick-controls .rating-clear, .detail-quick-controls .photo-label-controls button { min-width: 22px; width: 22px; height: 25px; padding: 1px; font-size: 16px; }
+      .detail-quick-controls .rating-clear { margin-left: 1px; font-size: 17px; }
+      .detail-quick-controls .photo-label-controls .color-label-dot { min-width: 20px; width: 20px; height: 20px; }
+      .detail-quick-controls .color-label-dot .color-swatch { width: 10px; height: 10px; }
+      .detail-new-collection { display: flex; gap: 7px; margin-top: 8px; }
+      .detail-new-collection input { min-width: 0; padding: 9px 10px; font-size: 12px; }
+      .detail-new-collection .button { min-width: 38px; padding: 7px 10px; }
+       .detail-image-wrap { min-height: 0; min-width: 0; display: grid; place-items: center; overflow: hidden; padding: 4px; }
+       .detail-image { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; filter: drop-shadow(0 12px 28px rgba(0,0,0,.28)); }
       .detail-sidebar { min-height: 0; padding: 26px 24px 34px; border-left: 1px solid #303030; overflow-y: auto; background: #151515; }
       .detail-sidebar h3 { margin: 0 0 22px; font-size: 19px; letter-spacing: -.025em; }
       .detail-edit-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #2b2b2b; }
@@ -163,7 +172,7 @@ const title = "PicPocket";
       .detail-sidebar form { margin-top: 0; gap: 8px; }
       .detail-sidebar form > label { margin-top: 8px; color: #999; font-size: 11px; letter-spacing: .04em; }
       .detail-sidebar form > label:first-child { margin-top: 0; }
-      .detail-sidebar textarea { width: 100%; min-height: 130px; resize: vertical; padding: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; font: inherit; }
+       .detail-sidebar textarea { width: 100%; min-height: 54px; height: 54px; resize: vertical; padding: 9px 11px; font-size: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; font: inherit; }
       .detail-sidebar select { width: 100%; padding: 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; color: #fff; }
       .rating-stars { display: flex; align-items: center; gap: 5px; margin: 2px 0 8px; }
       .rating-star, .rating-clear { border: 0; background: transparent; color: #555; cursor: pointer; padding: 2px; font-size: 29px; line-height: 1; }
@@ -185,10 +194,14 @@ const title = "PicPocket";
       .detail-status { min-height: 22px; color: #aaa; font-size: 12px; }
       @media (max-width: 760px) {
         .photo-detail { display: block; height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
-        .detail-stage { height: 100vh; height: 100dvh; min-height: 0; grid-template-rows: 42px minmax(0, 1fr) 44px; gap: 6px; padding: 8px 12px; }
-        .detail-image-wrap { min-height: 0; overflow: hidden; padding: 4px 0; }
-        .detail-image { max-width: 100%; max-height: 100%; }
-        .detail-navigation .button { min-width: 0; padding: 9px 12px; }
+        .detail-stage { height: 100vh; height: 100dvh; min-height: 0; grid-template-rows: 38px minmax(0, 1fr) auto; gap: 5px; padding: 6px 8px; }
+        .detail-image-wrap { min-height: 0; overflow: hidden; padding: 2px 0; }
+        .detail-image { width: 100%; height: 100%; max-width: 100%; max-height: 100%; }
+        .detail-navigation { flex-wrap: wrap; gap: 5px; padding-top: 6px; }
+        .detail-navigation .button { min-width: 0; padding: 7px 9px; font-size: 11px; }
+        .detail-quick-controls { order: 3; flex: 1 1 100%; gap: 7px; }
+        .detail-navigation #detail-prev, .detail-navigation #detail-next { flex: 1 1 0; }
+        .detail-quick-controls .rating-star, .detail-quick-controls .rating-clear, .detail-quick-controls .photo-label-controls button { min-width: 20px; width: 20px; height: 22px; font-size: 14px; }
         .detail-sidebar { min-height: 0; border-left: 0; border-top: 1px solid #303030; padding: 22px 18px 36px; overflow: visible; }
       }
       footer { color: #555; font-size: 11px; margin-top: 52px; }
@@ -279,12 +292,39 @@ const title = "PicPocket";
           <div class="detail-stage">
             <div class="detail-toolbar"><span class="muted" id="detail-position"></span><button class="button secondary" id="detail-close" type="button">Bezárás ✕</button></div>
             <div class="detail-image-wrap"><img class="detail-image" id="detail-image" alt="" /></div>
-            <div class="detail-navigation"><button class="button secondary" id="detail-prev" type="button">← Előző</button><button class="button secondary" id="detail-next" type="button">Következő →</button></div>
+            <div class="detail-navigation">
+              <button class="button secondary" id="detail-prev" type="button">← Előző</button>
+              <div class="detail-quick-controls" aria-label="Gyors jelölések">
+                <input id="detail-rating" type="hidden" value="0" />
+                <div class="rating-stars" id="rating-stars" role="radiogroup" aria-label="Fotó értékelése">
+                  <button type="button" class="rating-star" data-rating="1" role="radio" aria-label="1 csillag" aria-checked="false">★</button>
+                  <button type="button" class="rating-star" data-rating="2" role="radio" aria-label="2 csillag" aria-checked="false">★</button>
+                  <button type="button" class="rating-star" data-rating="3" role="radio" aria-label="3 csillag" aria-checked="false">★</button>
+                  <button type="button" class="rating-star" data-rating="4" role="radio" aria-label="4 csillag" aria-checked="false">★</button>
+                  <button type="button" class="rating-star" data-rating="5" role="radio" aria-label="5 csillag" aria-checked="false">★</button>
+                  <button type="button" class="rating-clear" aria-label="Értékelés törlése" title="Értékelés törlése">×</button>
+                </div>
+                <div class="photo-label-controls" id="detail-flag-controls" aria-label="Flag jelölés">
+                  <button type="button" data-flag="picked" title="Kiválasztott" aria-label="Kiválasztott">⚑</button>
+                  <button type="button" data-flag="rejected" title="Elutasított" aria-label="Elutasított">×</button>
+                  <button type="button" data-flag="none" title="Jelölés törlése" aria-label="Jelölés törlése">○</button>
+                </div>
+                <div class="photo-label-controls" id="detail-color-controls" aria-label="Színcímke">
+                  <button type="button" data-color="red" class="color-label-dot" title="Piros" aria-label="Piros"><span class="color-swatch red"></span></button>
+                  <button type="button" data-color="yellow" class="color-label-dot" title="Sárga" aria-label="Sárga"><span class="color-swatch yellow"></span></button>
+                  <button type="button" data-color="green" class="color-label-dot" title="Zöld" aria-label="Zöld"><span class="color-swatch green"></span></button>
+                  <button type="button" data-color="blue" class="color-label-dot" title="Kék" aria-label="Kék"><span class="color-swatch blue"></span></button>
+                  <button type="button" data-color="purple" class="color-label-dot" title="Lila" aria-label="Lila"><span class="color-swatch purple"></span></button>
+                  <button type="button" data-color="none" title="Színcímke törlése" aria-label="Színcímke törlése">○</button>
+                </div>
+              </div>
+              <button class="button secondary" id="detail-next" type="button">Következő →</button>
+            </div>
           </div>
           <aside class="detail-sidebar">
             <h3>Fotó adatai</h3>
             <div class="detail-edit-head">
-              <span class="muted">Leíró adatok</span>
+              
               <button class="icon-button" id="detail-edit-toggle" type="button" title="Adatok szerkesztése" aria-label="Adatok szerkesztése">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 11-11a2.12 2.12 0 0 0-3-3l-11 11L4 20Z"/></svg>
               </button>
@@ -292,35 +332,11 @@ const title = "PicPocket";
             <form id="detail-form">
               <label for="detail-title">Cím</label><input id="detail-title" maxlength="200" type="text" disabled />
               <label for="detail-description">Leírás</label><textarea id="detail-description" maxlength="5000" disabled></textarea>
-              <label>Értékelés</label>
-              <input id="detail-rating" type="hidden" value="0" />
-              <div class="rating-stars" id="rating-stars" role="radiogroup" aria-label="Fotó értékelése">
-                <button type="button" class="rating-star" data-rating="1" role="radio" aria-label="1 csillag" aria-checked="false">★</button>
-                <button type="button" class="rating-star" data-rating="2" role="radio" aria-label="2 csillag" aria-checked="false">★</button>
-                <button type="button" class="rating-star" data-rating="3" role="radio" aria-label="3 csillag" aria-checked="false">★</button>
-                <button type="button" class="rating-star" data-rating="4" role="radio" aria-label="4 csillag" aria-checked="false">★</button>
-                <button type="button" class="rating-star" data-rating="5" role="radio" aria-label="5 csillag" aria-checked="false">★</button>
-                <button type="button" class="rating-clear" aria-label="Értékelés törlése" title="Értékelés törlése">×</button>
-              </div>
-              <label>Flag</label>
-              <div class="photo-label-controls" id="detail-flag-controls" aria-label="Flag jelölés">
-                <button type="button" data-flag="picked" title="Kiválasztott" aria-label="Kiválasztott">⚑</button>
-                <button type="button" data-flag="rejected" title="Elutasított" aria-label="Elutasított">×</button>
-                <button type="button" data-flag="none" title="Jelölés törlése" aria-label="Jelölés törlése">○</button>
-              </div>
-              <label>Color label</label>
-              <div class="photo-label-controls" id="detail-color-controls" aria-label="Színcímke">
-                <button type="button" data-color="red" class="color-label-dot" title="Piros" aria-label="Piros"><span class="color-swatch red"></span></button>
-                <button type="button" data-color="yellow" class="color-label-dot" title="Sárga" aria-label="Sárga"><span class="color-swatch yellow"></span></button>
-                <button type="button" data-color="green" class="color-label-dot" title="Zöld" aria-label="Zöld"><span class="color-swatch green"></span></button>
-                <button type="button" data-color="blue" class="color-label-dot" title="Kék" aria-label="Kék"><span class="color-swatch blue"></span></button>
-                <button type="button" data-color="purple" class="color-label-dot" title="Lila" aria-label="Lila"><span class="color-swatch purple"></span></button>
-                <button type="button" data-color="none" title="Színcímke törlése" aria-label="Színcímke törlése">○</button>
-              </div>
               <label for="detail-category">Kategória</label>
               <select id="detail-category" aria-label="Fotó kategóriája"><option value="">Nincs kategória</option></select>
               <label>Kollekciók</label>
               <div id="detail-collections" class="detail-collections"></div>
+              <div class="detail-new-collection"><input id="detail-new-collection-title" type="text" maxlength="100" placeholder="Új kollekció neve" aria-label="Új kollekció neve" /><button class="button secondary" id="detail-new-collection-add" type="button">＋</button></div>
               <label for="detail-tags">Címkék (vesszővel elválasztva)</label><input id="detail-tags" maxlength="1300" type="text" placeholder="pl. Vác, építészet, este" disabled />
               <button class="button" id="detail-save" type="submit" hidden>Adatok mentése</button>
             </form>
@@ -394,6 +410,8 @@ const title = "PicPocket";
       const detailTags = document.querySelector("#detail-tags");
       const detailCategory = document.querySelector("#detail-category");
       const detailCollections = document.querySelector("#detail-collections");
+      const detailNewCollectionTitle = document.querySelector("#detail-new-collection-title");
+      const detailNewCollectionAdd = document.querySelector("#detail-new-collection-add");
       let libraryCollections = [];
       let libraryCategories = [];
       const detailSave = document.querySelector("#detail-save");
@@ -918,6 +936,40 @@ const title = "PicPocket";
           detailStatus.textContent = "";
         } catch (error) { detailStatus.textContent = error instanceof Error ? error.message : "Betöltési hiba."; }
       }
+
+      async function addDetailCollection() {
+        const title = detailNewCollectionTitle.value.trim();
+        const photo = galleryPhotos[currentPhotoIndex];
+        if (!title || !photo) return;
+        detailNewCollectionAdd.disabled = true;
+        detailStatus.textContent = "Kollekció létrehozása…";
+        try {
+          const createResponse = await fetch("/backend/api/collections", {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title, folderId: null })
+          });
+          const created = await createResponse.json();
+          if (!createResponse.ok || created.ok !== true) throw new Error(created.error || "A kollekció létrehozása nem sikerült.");
+          const collection = created.collection || created;
+          if (!collection.id) throw new Error("A kollekció létrejött, de az azonosítója nem érhető el.");
+          const assignResponse = await fetch("/backend/api/collections/" + encodeURIComponent(collection.id) + "/photos", {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ photoId: photo.id })
+          });
+          const assigned = await assignResponse.json();
+          if (!assignResponse.ok || assigned.ok !== true) throw new Error(assigned.error || "A kollekció létrejött, de a fotó hozzárendelése nem sikerült.");
+          detailNewCollectionTitle.value = "";
+          await loadLibraryNavigation();
+          await showCurrentPhoto();
+          detailStatus.textContent = "Kollekció létrehozva és a fotóhoz rendelve.";
+        } catch (error) {
+          detailStatus.textContent = error instanceof Error ? error.message : "A kollekció létrehozása nem sikerült.";
+        } finally { detailNewCollectionAdd.disabled = false; }
+      }
+      detailNewCollectionAdd.addEventListener("click", addDetailCollection);
+      detailNewCollectionTitle.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); addDetailCollection(); } });
 
       function renderDetailCollections(selectedCollections) {
         const selected = new Set(selectedCollections.map(item => item.id));
