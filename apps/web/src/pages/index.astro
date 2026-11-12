@@ -591,7 +591,7 @@ const title = "PicPocket";
           if (selectedCollection) bulkCollection.value = selectedCollection;
           const selectedCategory = bulkCategory.value;
           bulkCategory.replaceChildren(new Option("Kategória módosítása…", ""));
-          for (const category of libraryCategories) bulkCategory.add(new Option(category.title, category.id));
+          for (const category of libraryCategories) bulkCategory.add(new Option(category.name, category.id));
           if (selectedCategory) bulkCategory.value = selectedCategory;
           updateBulkToolbar();
           const folderResponse = await fetch("/backend/api/collection-folders", { credentials: "same-origin" });
