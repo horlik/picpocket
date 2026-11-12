@@ -428,11 +428,13 @@ const title = "PicPocket";
       function updateBulkToolbar() {
         bulkToolbar.hidden = galleryPhotos.length === 0;
         bulkCount.textContent = selectedPhotoIds.size + " fotó kijelölve";
+        bulkCollection.disabled = bulkBusy || selectedPhotoIds.size === 0;
+        bulkCategory.disabled = bulkBusy || selectedPhotoIds.size === 0;
         bulkAddCollection.disabled = bulkBusy || selectedPhotoIds.size === 0 || !bulkCollection.value;
         bulkSetCategory.disabled = bulkBusy || selectedPhotoIds.size === 0 || !bulkCategory.value;
-        bulkTrash.disabled = bulkBusy;
+        bulkTrash.disabled = bulkBusy || selectedPhotoIds.size === 0;
         bulkSelectLoaded.disabled = bulkBusy;
-        bulkClear.disabled = bulkBusy;
+        bulkClear.disabled = bulkBusy || selectedPhotoIds.size === 0;
       }
       function setPhotoSelected(photoId, selected) {
         if (selected) selectedPhotoIds.add(photoId);
