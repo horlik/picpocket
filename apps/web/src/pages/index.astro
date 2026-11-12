@@ -83,6 +83,15 @@ const title = "PicPocket";
       :global(.photo-card-head) { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 7px 10px; color: #999; font-size: 11px; letter-spacing: .01em; background: #1b1b1b; border-bottom: 1px solid #242424; }
       :global(.photo-card-head span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       :global(.photo-card-head span:last-child) { flex: 0 0 auto; color: #ddd; font-weight: 650; }
+      .bulk-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 14px 0 0; padding: 10px 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; }
+      .bulk-toolbar[hidden] { display: none; }
+      .bulk-count { color: #ddd; font-size: 12px; margin-right: auto; }
+      .bulk-toolbar select { width: auto; min-width: 145px; max-width: 210px; padding: 8px 10px; font-size: 12px; }
+      .bulk-toolbar .button { padding: 8px 11px; font-size: 12px; }
+      :global(.photo-card.is-selected) { border-color: #aaa; box-shadow: 0 0 0 1px #aaa; }
+      :global(.photo-select) { display: inline-flex; align-items: center; gap: 6px; color: #bbb; cursor: pointer; }
+      :global(.photo-select input) { width: 16px; height: 16px; margin: 0; accent-color: #ddd; cursor: pointer; }
+      @media (max-width: 640px) { .bulk-toolbar { align-items: stretch; } .bulk-count { flex-basis: 100%; } .bulk-toolbar select { flex: 1 1 100%; max-width: none; } }
       :global(.photo-image-stage) { height: 250px; flex: 0 0 250px; display: grid; place-items: center; padding: 10px; background: #141414; }
       :global(.photo-card img) { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }
       :global(.photo-card .photo-card-foot) { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-top: auto; padding: 4px 9px; background: #1b1b1b; border-top: 1px solid #242424; }
@@ -296,6 +305,16 @@ const title = "PicPocket";
             <p class="muted">A feltöltött fotók itt jelennek meg. A képeket a Feltöltés gombbal adhatod hozzá az archívumhoz.</p>
           </div>
         </section>
+        <div class="bulk-toolbar" id="bulk-toolbar" hidden>
+          <span class="bulk-count" id="bulk-count">0 fotó kijelölve</span>
+          <button class="button secondary" id="bulk-select-loaded" type="button">Betöltöttek kijelölése</button>
+          <select id="bulk-collection" aria-label="Kollekció kiválasztása"><option value="">Kollekcióba helyezés…</option></select>
+          <button class="button secondary" id="bulk-add-collection" type="button">Hozzáadás</button>
+          <select id="bulk-category" aria-label="Kategória kiválasztása"><option value="">Kategória módosítása…</option></select>
+          <button class="button secondary" id="bulk-set-category" type="button">Alkalmaz</button>
+          <button class="button danger" id="bulk-trash" type="button">Lomtárba</button>
+          <button class="button secondary" id="bulk-clear" type="button">Kijelölés törlése</button>
+        </div>
         <div class="photo-grid" id="photo-grid"></div>
         <div class="gallery-more-wrap" id="gallery-more-wrap" hidden><span class="muted" id="gallery-progress"></span><button class="button secondary" id="gallery-more" type="button">További fotók betöltése</button></div>
           </div>
@@ -394,6 +413,97 @@ const title = "PicPocket";
       let searchTimer = null;
       let activeSearch = "";
       const photoGrid = document.querySelector("#photo-grid");
+      const bulkToolbar = document.querySelector("#bulk-toolbar");
+      const bulkCount = document.querySelector("#bulk-count");
+      const bulkSelectLoaded = document.querySelector("#bulk-select-loaded");
+      const bulkCollection = document.querySelector("#bulk-collection");
+      const bulkAddCollection = document.querySelector("#bulk-add-collection");
+      const bulkCategory = document.querySelector("#bulk-category");
+      const bulkSetCategory = document.querySelector("#bulk-set-category");
+      const bulkTrash = document.querySelector("#bulk-trash");
+      const bulkClear = document.querySelector("#bulk-clear");
+      const selectedPhotoIds = new Set();
+      let lastSelectedPhotoId = "";
+      let bulkBusy = false;
+      function updateBulkToolbar() {
+        bulkToolbar.hidden = selectedPhotoIds.size === 0;
+        bulkCount.textContent = selectedPhotoIds.size + " fotó kijelölve";
+        bulkAddCollection.disabled = bulkBusy || !bulkCollection.value;
+        bulkSetCategory.disabled = bulkBusy || !bulkCategory.value;
+        bulkTrash.disabled = bulkBusy;
+        bulkSelectLoaded.disabled = bulkBusy;
+        bulkClear.disabled = bulkBusy;
+      }
+      function setPhotoSelected(photoId, selected) {
+        if (selected) selectedPhotoIds.add(photoId);
+        else selectedPhotoIds.delete(photoId);
+        const card = photoGrid.querySelector('[data-photo-id="' + CSS.escape(photoId) + '"]');
+        if (card) {
+          card.classList.toggle("is-selected", selected);
+          const checkbox = card.querySelector(".photo-select input");
+          if (checkbox) checkbox.checked = selected;
+        }
+        updateBulkToolbar();
+      }
+      function clearPhotoSelection() {
+        selectedPhotoIds.clear();
+        lastSelectedPhotoId = "";
+        photoGrid.querySelectorAll(".photo-card").forEach(card => {
+          card.classList.remove("is-selected");
+          const checkbox = card.querySelector(".photo-select input");
+          if (checkbox) checkbox.checked = false;
+        });
+        updateBulkToolbar();
+      }
+      async function runBulkRequest(label, requestForPhoto) {
+        if (bulkBusy || selectedPhotoIds.size === 0) return;
+        const ids = Array.from(selectedPhotoIds);
+        bulkBusy = true;
+        bulkToolbar.querySelectorAll("button, select").forEach(control => control.disabled = true);
+        galleryStatus.textContent = label + "…";
+        let succeeded = 0;
+        const failures = [];
+        for (const id of ids) {
+          try {
+            const response = await requestForPhoto(id);
+            const data = await response.json();
+            if (!response.ok || data.ok !== true) throw new Error(data.error || "A művelet nem sikerült.");
+            succeeded++;
+          } catch (error) {
+            failures.push(error instanceof Error ? error.message : "Ismeretlen hiba");
+          }
+        }
+        bulkBusy = false;
+        clearPhotoSelection();
+        await loadGallery();
+        if (failures.length) galleryStatus.textContent = succeeded + " fotón sikerült, " + failures.length + " fotónál hiba történt: " + failures[0];
+        else galleryStatus.textContent = succeeded + " fotó frissítve.";
+      }
+      bulkSelectLoaded.addEventListener("click", () => {
+        galleryPhotos.forEach(photo => setPhotoSelected(photo.id, true));
+      });
+      bulkClear.addEventListener("click", clearPhotoSelection);
+      bulkCollection.addEventListener("change", updateBulkToolbar);
+      bulkCategory.addEventListener("change", updateBulkToolbar);
+      bulkAddCollection.addEventListener("click", () => {
+        const collectionId = bulkCollection.value;
+        if (!collectionId) return;
+        runBulkRequest("Kollekciók frissítése", id => fetch("/backend/api/collections/" + encodeURIComponent(collectionId) + "/photos", {
+          method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photoId: id })
+        }));
+      });
+      bulkSetCategory.addEventListener("click", () => {
+        const categoryId = bulkCategory.value;
+        if (!categoryId) return;
+        runBulkRequest("Kategóriák módosítása", id => fetch("/backend/api/photos/" + encodeURIComponent(id) + "/category", {
+          method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoryId })
+        }));
+      });
+      bulkTrash.addEventListener("click", () => {
+        if (!window.confirm(selectedPhotoIds.size + " kijelölt fotó a lomtárba kerül. Folytatod?")) return;
+        runBulkRequest("Fotók áthelyezése a lomtárba", id => fetch("/backend/api/photos/" + encodeURIComponent(id), { method: "DELETE", credentials: "same-origin" }));
+      });
+
       const galleryMoreWrap = document.querySelector("#gallery-more-wrap");
       const galleryProgress = document.querySelector("#gallery-progress");
       const galleryMore = document.querySelector("#gallery-more");
@@ -475,6 +585,15 @@ const title = "PicPocket";
           }
           libraryCollections = collectionData.collections || [];
           libraryCategories = categoryData.categories || [];
+          const selectedCollection = bulkCollection.value;
+          bulkCollection.replaceChildren(new Option("Kollekcióba helyezés…", ""));
+          for (const collection of libraryCollections.filter(item => !item.is_system)) bulkCollection.add(new Option(collection.title, collection.id));
+          if (selectedCollection) bulkCollection.value = selectedCollection;
+          const selectedCategory = bulkCategory.value;
+          bulkCategory.replaceChildren(new Option("Kategória módosítása…", ""));
+          for (const category of libraryCategories) bulkCategory.add(new Option(category.title, category.id));
+          if (selectedCategory) bulkCategory.value = selectedCategory;
+          updateBulkToolbar();
           const folderResponse = await fetch("/backend/api/collection-folders", { credentials: "same-origin" });
           const folderData = await folderResponse.json();
           if (!folderResponse.ok || folderData.ok !== true) throw new Error("A mappák nem tölthetők be.");
@@ -588,7 +707,7 @@ const title = "PicPocket";
 
       async function loadGallery(searchTerm = activeSearch, append = false) {
         if (galleryLoading) { if (!append) { activeSearch = searchTerm; galleryReloadPending = true; } return; }
-        if (!append) { galleryOffset = 0; galleryPhotos = []; }
+        if (!append) { galleryOffset = 0; galleryPhotos = []; clearPhotoSelection(); }
         if (append && !galleryHasMore) return;
         galleryLoading = true;
         activeSearch = searchTerm;
@@ -627,7 +746,27 @@ const title = "PicPocket";
             filename.title = filename.textContent;
             const type = document.createElement("span");
             type.textContent = "JPG";
-            head.append(filename, type);
+            const selectLabel = document.createElement("label");
+            selectLabel.className = "photo-select";
+            selectLabel.title = "Fotó kijelölése";
+            const selectCheckbox = document.createElement("input");
+            selectCheckbox.type = "checkbox";
+            selectCheckbox.checked = selectedPhotoIds.has(photo.id);
+            selectCheckbox.addEventListener("click", event => {
+              event.stopPropagation();
+              if (event.shiftKey && lastSelectedPhotoId) {
+                const from = galleryPhotos.findIndex(item => item.id === lastSelectedPhotoId);
+                const to = galleryPhotos.findIndex(item => item.id === photo.id);
+                if (from >= 0 && to >= 0) {
+                  const start = Math.min(from, to), end = Math.max(from, to);
+                  for (let index = start; index <= end; index++) setPhotoSelected(galleryPhotos[index].id, selectCheckbox.checked);
+                } else setPhotoSelected(photo.id, selectCheckbox.checked);
+              } else setPhotoSelected(photo.id, selectCheckbox.checked);
+              lastSelectedPhotoId = photo.id;
+            });
+            selectLabel.append(selectCheckbox, document.createTextNode("Kijelölés"));
+            head.append(filename, selectLabel, type);
+            card.classList.toggle("is-selected", selectedPhotoIds.has(photo.id));
             const stage = document.createElement("div");
             stage.className = "photo-image-stage";
             stage.append(image);
