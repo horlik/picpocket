@@ -89,8 +89,10 @@ const title = "PicPocket";
       .bulk-toolbar select { width: auto; min-width: 145px; max-width: 210px; padding: 8px 10px; font-size: 12px; }
       .bulk-toolbar .button { padding: 8px 11px; font-size: 12px; }
       :global(.photo-card.is-selected) { border-color: #aaa; box-shadow: 0 0 0 1px #aaa; }
-      :global(.photo-select) { display: inline-flex; align-items: center; gap: 6px; color: #bbb; cursor: pointer; }
-      :global(.photo-select input) { width: 16px; height: 16px; margin: 0; accent-color: #ddd; cursor: pointer; }
+      :global(.photo-select) { display: none; align-items: center; cursor: pointer; }
+      :global(html.selection-modifier-active .photo-select) { display: inline-flex; }
+      :global(.photo-select input) { width: 18px; height: 18px; margin: 0; accent-color: #ddd; cursor: pointer; }
+      @media (hover: none) { :global(.photo-select) { display: inline-flex; } }
       @media (max-width: 640px) { .bulk-toolbar { align-items: stretch; } .bulk-count { flex-basis: 100%; } .bulk-toolbar select { flex: 1 1 100%; max-width: none; } }
       :global(.photo-image-stage) { height: 250px; flex: 0 0 250px; display: grid; place-items: center; padding: 10px; background: #141414; }
       :global(.photo-card img) { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }
@@ -436,6 +438,35 @@ const title = "PicPocket";
         bulkSelectLoaded.disabled = bulkBusy;
         bulkClear.disabled = bulkBusy || selectedPhotoIds.size === 0;
       }
+      function selectPhotoFromGesture(photoId, event) {
+        const range = event.shiftKey && lastSelectedPhotoId;
+        const toggle = event.ctrlKey || event.metaKey;
+        if (range) {
+          const from = galleryPhotos.findIndex(item => item.id === lastSelectedPhotoId);
+          const to = galleryPhotos.findIndex(item => item.id === photoId);
+          if (from >= 0 && to >= 0) {
+            const start = Math.min(from, to), end = Math.max(from, to);
+            for (let index = start; index <= end; index++) setPhotoSelected(galleryPhotos[index].id, true);
+          } else setPhotoSelected(photoId, true);
+        } else if (toggle || event.target instanceof HTMLInputElement) {
+          setPhotoSelected(photoId, !selectedPhotoIds.has(photoId));
+        } else {
+          openPhoto(photoId);
+          return;
+        }
+        lastSelectedPhotoId = photoId;
+      }
+      document.addEventListener("keydown", event => {
+        if (event.key === "Shift" || event.key === "Control" || event.key === "Meta") {
+          document.documentElement.classList.add("selection-modifier-active");
+        }
+      });
+      document.addEventListener("keyup", event => {
+        if (event.key === "Shift" || event.key === "Control" || event.key === "Meta") {
+          document.documentElement.classList.toggle("selection-modifier-active", event.shiftKey || event.ctrlKey || event.metaKey);
+        }
+      });
+      window.addEventListener("blur", () => document.documentElement.classList.remove("selection-modifier-active"));
       function setPhotoSelected(photoId, selected) {
         if (selected) selectedPhotoIds.add(photoId);
         else selectedPhotoIds.delete(photoId);
@@ -766,7 +797,7 @@ const title = "PicPocket";
             image.loading = "lazy";
             image.alt = photo.title || photo.filename || "Fotó";
             image.src = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/thumbnail";
-            image.addEventListener("click", () => openPhoto(photo.id));
+            image.addEventListener("click", event => selectPhotoFromGesture(photo.id, event));
             const head = document.createElement("div");
             head.className = "photo-card-head";
             const filename = document.createElement("span");
@@ -782,17 +813,9 @@ const title = "PicPocket";
             selectCheckbox.checked = selectedPhotoIds.has(photo.id);
             selectCheckbox.addEventListener("click", event => {
               event.stopPropagation();
-              if (event.shiftKey && lastSelectedPhotoId) {
-                const from = galleryPhotos.findIndex(item => item.id === lastSelectedPhotoId);
-                const to = galleryPhotos.findIndex(item => item.id === photo.id);
-                if (from >= 0 && to >= 0) {
-                  const start = Math.min(from, to), end = Math.max(from, to);
-                  for (let index = start; index <= end; index++) setPhotoSelected(galleryPhotos[index].id, selectCheckbox.checked);
-                } else setPhotoSelected(photo.id, selectCheckbox.checked);
-              } else setPhotoSelected(photo.id, selectCheckbox.checked);
-              lastSelectedPhotoId = photo.id;
+              selectPhotoFromGesture(photo.id, event);
             });
-            selectLabel.append(selectCheckbox, document.createTextNode("Kijelölés"));
+            selectLabel.append(selectCheckbox);
             head.append(filename, selectLabel, type);
             card.classList.toggle("is-selected", selectedPhotoIds.has(photo.id));
             const stage = document.createElement("div");
