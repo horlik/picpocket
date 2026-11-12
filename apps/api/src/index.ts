@@ -571,12 +571,16 @@ app.get("/api/gallery", async (c) => {
     const countResult = await c.env.DB.prepare(countSql).bind(...bindings).first<{ total: number }>();
     const total = Number(countResult?.total ?? 0);
     const isTitleSort = requestedSort === "title_asc" || requestedSort === "title_desc";
-    const sql = `SELECT p.id, p.original_filename AS filename, p.title, p.description, p.rating,
-                        p.width, p.height, p.taken_at, p.uploaded_at, p.processing_status,
-                        p.camera_make, p.camera_model, p.lens_model, p.focal_length,
-                        p.aperture, p.shutter_speed, p.iso, p.flag_status, p.color_label
+    const idsOnly = c.req.query("idsOnly") === "1";
+    const selectFields = idsOnly
+      ? (isTitleSort ? "p.id, p.original_filename AS filename, p.title" : "p.id")
+      : `p.id, p.original_filename AS filename, p.title, p.description, p.rating,
+         p.width, p.height, p.taken_at, p.uploaded_at, p.processing_status,
+         p.camera_make, p.camera_model, p.lens_model, p.focal_length,
+         p.aperture, p.shutter_speed, p.iso, p.flag_status, p.color_label`;
+    const sql = `SELECT ${selectFields}
                  FROM photos p WHERE ${conditions.join(" AND ")}
-                 ORDER BY ${isTitleSort ? "p.id ASC" : orderBy + ", p.id ASC"}${isTitleSort ? "" : ` LIMIT ${pageSize} OFFSET ${offset}`}`;
+                 ORDER BY ${isTitleSort ? "p.id ASC" : orderBy + ", p.id ASC"}${idsOnly || isTitleSort ? "" : ` LIMIT ${pageSize} OFFSET ${offset}`}`;
     const result = await c.env.DB.prepare(sql).bind(...bindings).all();
     let photos = result.results ?? [];
     if (isTitleSort) {
@@ -586,8 +590,9 @@ app.get("/api/gallery", async (c) => {
         ((a.title as string | null)?.trim() || a.filename || ""),
         ((b.title as string | null)?.trim() || b.filename || "")
       ) || String(a.id).localeCompare(String(b.id)));
-      photos = photos.slice(offset, offset + pageSize);
+      if (!idsOnly) photos = photos.slice(offset, offset + pageSize);
     }
+    if (idsOnly) return c.json({ ok: true, photoIds: photos.map(photo => photo.id), total });
     return c.json({ ok: true, photos, limit: pageSize, offset, total, hasMore: offset + photos.length < total, query: rawSearch, sort: requestedSort in sortOrders ? requestedSort : "taken_desc", storageReady: true });
   } catch {
     return c.json({ ok: false, error: "A galéria keresése nem sikerült." }, 503);
