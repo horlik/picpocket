@@ -53,6 +53,9 @@ const title = "PicPocket";
       :global(.sidebar-folder summary:hover) { background: #202020; }
       :global(.sidebar-folder-items) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin: 3px 0 8px 14px; padding-left: 9px; border-left: 1px solid #383838; }
       :global(.sidebar-folder-items > .library-filter) { grid-column: 1 / -1; }
+      :global(.sidebar-tree .library-filter.drop-target) { border-color: #aaa; background: #292929 !important; color: #fff; outline: 1px dashed #ddd; outline-offset: 2px; }
+      :global(.sidebar-tree .library-filter.drop-saving) { opacity: .55; }
+      :global(.photo-card.is-dragging) { opacity: .45; }
       .sidebar-mobile-head, .mobile-library-bar, .sidebar-backdrop { display: none; }
       .library-content { min-width: 0; }
 
@@ -455,6 +458,42 @@ const title = "PicPocket";
           galleryStatus.textContent = error instanceof Error ? error.message : "A kollekciók és kategóriák nem érhetők el.";
         }
       }
+      galleryCollections.addEventListener("dragover", (event) => {
+        const target = event.target.closest("[data-collection]");
+        if (!target || !target.dataset.collection) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        galleryCollections.querySelectorAll(".drop-target").forEach(item => { if (item !== target) item.classList.remove("drop-target"); });
+        target.classList.add("drop-target");
+      });
+      galleryCollections.addEventListener("dragleave", (event) => {
+        const target = event.target.closest("[data-collection]");
+        if (target && !target.contains(event.relatedTarget)) target.classList.remove("drop-target");
+      });
+      galleryCollections.addEventListener("drop", async (event) => {
+        const target = event.target.closest("[data-collection]");
+        if (!target || !target.dataset.collection) return;
+        event.preventDefault();
+        target.classList.remove("drop-target");
+        const photoId = event.dataTransfer.getData("text/plain");
+        const collectionId = target.dataset.collection;
+        if (!photoId || !collectionId) return;
+        target.classList.add("drop-saving");
+        galleryStatus.textContent = "Fotó hozzáadása a kollekcióhoz…";
+        try {
+          const response = await fetch("/backend/api/collections/" + encodeURIComponent(collectionId) + "/photos", {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ photoId })
+          });
+          const result = await response.json();
+          if (!response.ok || result.ok !== true) throw new Error(result.error || "A fotó nem adható hozzá a kollekcióhoz.");
+          galleryStatus.textContent = "Fotó hozzáadva a kollekcióhoz.";
+          await loadLibraryNavigation();
+        } catch (error) {
+          galleryStatus.textContent = error instanceof Error ? error.message : "A kollekció módosítása nem sikerült.";
+        } finally { target.classList.remove("drop-saving"); }
+      });
       galleryCollections.addEventListener("click", (event) => {
         const button = event.target.closest("[data-collection]");
         if (!button) return;
@@ -600,6 +639,16 @@ const title = "PicPocket";
             caption.append(remove);
             card.append(head, stage, caption, actions);
             card.dataset.photoId = photo.id;
+            card.draggable = true;
+            card.addEventListener("dragstart", (event) => {
+              event.dataTransfer.effectAllowed = "copy";
+              event.dataTransfer.setData("text/plain", photo.id);
+              card.classList.add("is-dragging");
+            });
+            card.addEventListener("dragend", () => {
+              card.classList.remove("is-dragging");
+              galleryCollections.querySelectorAll(".drop-target").forEach(item => item.classList.remove("drop-target"));
+            });
             photoGrid.append(card);
           }
           galleryStatus.textContent = data.total
