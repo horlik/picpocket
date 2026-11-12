@@ -194,8 +194,10 @@ const title = "PicPocket";
       .detail-collection-folder[open] summary::before { transform: rotate(90deg); }
       .detail-collection-folder-items { padding: 0 7px 7px 14px; }
       .detail-collection-unfiled-title { margin: 10px 0 4px; color: #777; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; }
+      .detail-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+      .detail-title-row h3 { margin: 0; }
       .detail-meta { margin-top: 18px; padding: 12px 13px; border: 1px solid #2c2c2c; border-radius: 9px; background: #191919; color: #999; font-size: 11px; line-height: 1.8; overflow-wrap: anywhere; white-space: pre-line; }
-      .exif-panel { margin: 0 0 18px; padding: 0 0 16px; border-bottom: 1px solid #303030; }
+      .exif-panel { margin: 18px 0 0; padding: 16px 0 0; border-top: 1px solid #303030; }
       .exif-panel h4 { margin: 0 0 10px; color: #ddd; font-size: 12px; font-weight: 600; }
       .exif-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 7px 12px; color: #999; font-size: 11px; }
       .exif-grid strong { color: #e0e0e0; font-weight: 550; text-align: right; overflow-wrap: anywhere; }
@@ -330,10 +332,8 @@ const title = "PicPocket";
             </div>
           </div>
           <aside class="detail-sidebar">
-            <h3>Fotó adatai</h3>
-            <section class="exif-panel" id="exif-panel" hidden><h4>EXIF-adatok</h4><div class="exif-grid" id="exif-grid"></div></section>
-            <div class="detail-edit-head">
-              
+            <div class="detail-title-row">
+              <h3>Fotó adatai</h3>
               <button class="icon-button" id="detail-edit-toggle" type="button" title="Adatok szerkesztése" aria-label="Adatok szerkesztése">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 11-11a2.12 2.12 0 0 0-3-3l-11 11L4 20Z"/></svg>
               </button>
@@ -351,6 +351,7 @@ const title = "PicPocket";
             </form>
             <div class="detail-status" id="detail-status" role="status" aria-live="polite"></div>
             <div class="detail-meta" id="detail-meta"></div>
+            <section class="exif-panel" id="exif-panel" hidden><h4>EXIF-adatok</h4><div class="exif-grid" id="exif-grid"></div></section>
           </aside>
         </section>
 
