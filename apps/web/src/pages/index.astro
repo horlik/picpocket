@@ -187,10 +187,10 @@ const title = "PicPocket";
       .detail-collection-option { display: flex; align-items: center; gap: 9px; color: #bbb; font-size: 13px; }
       .detail-collection-option input { width: 16px; height: 16px; margin: 0; accent-color: #ddd; }
       .detail-meta { margin-top: 18px; padding: 12px 13px; border: 1px solid #2c2c2c; border-radius: 9px; background: #191919; color: #999; font-size: 11px; line-height: 1.8; overflow-wrap: anywhere; white-space: pre-line; }
-      .exif-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid #303030; }
-      .exif-panel h4 { margin: 0 0 12px; color: #ddd; font-size: 13px; }
-      .exif-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 9px 14px; color: #888; font-size: 11px; }
-      .exif-grid strong { color: #ddd; font-weight: 550; text-align: right; overflow-wrap: anywhere; }
+      .exif-panel { margin: 0 0 18px; padding: 0 0 16px; border-bottom: 1px solid #303030; }
+      .exif-panel h4 { margin: 0 0 10px; color: #ddd; font-size: 12px; font-weight: 600; }
+      .exif-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 7px 12px; color: #999; font-size: 11px; }
+      .exif-grid strong { color: #e0e0e0; font-weight: 550; text-align: right; overflow-wrap: anywhere; }
       .detail-status { min-height: 22px; color: #aaa; font-size: 12px; }
       @media (max-width: 760px) {
         .photo-detail { display: block; height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
@@ -323,6 +323,7 @@ const title = "PicPocket";
           </div>
           <aside class="detail-sidebar">
             <h3>Fotó adatai</h3>
+            <section class="exif-panel" id="exif-panel" hidden><h4>EXIF-adatok</h4><div class="exif-grid" id="exif-grid"></div></section>
             <div class="detail-edit-head">
               
               <button class="icon-button" id="detail-edit-toggle" type="button" title="Adatok szerkesztése" aria-label="Adatok szerkesztése">
@@ -342,7 +343,6 @@ const title = "PicPocket";
             </form>
             <div class="detail-status" id="detail-status" role="status" aria-live="polite"></div>
             <div class="detail-meta" id="detail-meta"></div>
-            <section class="exif-panel" id="exif-panel" hidden><h4>EXIF-adatok</h4><div class="exif-grid" id="exif-grid"></div></section>
           </aside>
         </section>
 
