@@ -68,7 +68,7 @@ const title = "PicPocket";
       .empty { min-height: 380px; border: 1px dashed #393939; border-radius: 16px; display: grid; place-items: center; text-align: center; padding: 36px 20px; }
       .empty-inner { max-width: 440px; }
       .gallery-more-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 0 12px; color: #888; font-size: 12px; }
-      :global(.photo-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 22px; align-items: stretch; }
+      :global(.photo-grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin-top: 22px; align-items: stretch; }
       :global(.photo-card) { min-width: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #292929; border-radius: 7px; background: #191919; }
       :global(.photo-card-head) { display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; color: #aaa; font-size: 11px; }
       :global(.photo-card-head span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -417,6 +417,12 @@ const title = "PicPocket";
           const folderResponse = await fetch("/backend/api/collection-folders", { credentials: "same-origin" });
           const folderData = await folderResponse.json();
           if (!folderResponse.ok || folderData.ok !== true) throw new Error("A mappák nem tölthetők be.");
+          const openFolderIds = new Set(
+            Array.from(galleryCollections.querySelectorAll(".sidebar-folder[open]"))
+              .map(item => item.dataset.folderId)
+              .filter(Boolean)
+          );
+          const hadRenderedFolders = galleryCollections.querySelector(".sidebar-folder") !== null;
           galleryCollections.replaceChildren();
           const allCollections = document.createElement("button");
           allCollections.type = "button"; allCollections.className = "library-filter" + (!activeCollectionId ? " active" : "");
@@ -425,7 +431,8 @@ const title = "PicPocket";
           for (const folder of [...(folderData.folders || [])].sort((a, b) => a.title.localeCompare(b.title, "hu", { sensitivity: "base" }))) {
             const details = document.createElement("details");
             details.className = "sidebar-folder";
-            details.open = (collectionData.collections || []).some(item => item.folder_id === folder.id && item.id === activeCollectionId);
+            details.dataset.folderId = folder.id;
+            details.open = openFolderIds.has(folder.id) || (!hadRenderedFolders && (collectionData.collections || []).some(item => item.folder_id === folder.id && item.id === activeCollectionId));
             const summary = document.createElement("summary");
             summary.textContent = folder.title;
             const items = document.createElement("div");
