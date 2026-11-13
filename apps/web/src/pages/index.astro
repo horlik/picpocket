@@ -92,6 +92,7 @@ const title = "PicPocket";
       :global(.photo-card-head span:last-child) { flex: 0 0 auto; color: #ddd; font-weight: 650; }
       .bulk-toolbar { position: sticky; top: 72px; z-index: 90; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 7px; border: 1px solid #303030; border-radius: 9px; background: #171717; box-shadow: 0 8px 18px rgba(0,0,0,.22); }
       .bulk-toolbar[hidden] { display: none; }
+      .bulk-toolbar-toggle { display: none; }
       .bulk-search-controls { display: flex; align-items: center; flex: 1 1 260px; min-width: 210px; max-width: 360px; gap: 6px; }
       .bulk-search-wrap { position: relative; flex: 1 1 auto; min-width: 100px; max-width: none; }
       .bulk-search-wrap svg { position: absolute; left: 10px; top: 50%; width: 15px; height: 15px; transform: translateY(-50%); color: #777; pointer-events: none; }
@@ -110,7 +111,19 @@ const title = "PicPocket";
       :global(html.selection-modifier-active .photo-select) { display: inline-flex; }
       :global(.photo-select input) { width: 18px; height: 18px; margin: 0; accent-color: #ddd; cursor: pointer; }
       @media (hover: none) { :global(.photo-select) { display: inline-flex; } }
-      @media (max-width: 640px) { .bulk-toolbar { gap: 5px; padding: 6px; } .bulk-search-controls { flex: 1 1 100%; min-width: 0; max-width: none; } .bulk-search-wrap { flex: 1 1 auto; max-width: none; } .bulk-sort-select { flex: 1 1 100%; width: 100%; max-width: none; } .bulk-count { flex: 1 1 auto; align-self: center; } .bulk-toolbar select { flex: 1 1 calc(50% - 5px); min-width: 0; max-width: none; } .bulk-icon-button { flex-basis: 32px; width: 32px; height: 32px; } }
+      @media (max-width: 640px) {
+        .bulk-toolbar { gap: 5px; padding: 6px; }
+        .bulk-toolbar-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 0 10px; border: 1px solid #353535; border-radius: 7px; background: #202020; color: #bbb; font-size: 11px; }
+        .bulk-toolbar-toggle svg { width: 16px; height: 16px; }
+        .bulk-toolbar.is-collapsed { width: max-content; max-width: calc(100% - 12px); }
+        .bulk-toolbar.is-collapsed > :not(.bulk-toolbar-toggle) { display: none !important; }
+        .bulk-search-controls { flex: 1 1 100%; min-width: 0; max-width: none; }
+        .bulk-search-wrap { flex: 1 1 auto; max-width: none; }
+        .bulk-sort-select { flex: 1 1 100%; width: 100%; max-width: none; }
+        .bulk-count { flex: 1 1 auto; align-self: center; }
+        .bulk-toolbar select { flex: 1 1 calc(50% - 5px); min-width: 0; max-width: none; }
+        .bulk-icon-button { flex-basis: 32px; width: 32px; height: 32px; }
+      }
       :global(.photo-image-stage) { height: 250px; flex: 0 0 250px; display: grid; place-items: center; padding: 10px; background: #141414; }
       :global(.photo-card img) { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }
       :global(.photo-card .photo-card-foot) { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-top: auto; padding: 4px 9px; background: #1b1b1b; border-top: 1px solid #242424; }
@@ -326,6 +339,7 @@ const title = "PicPocket";
           </div>
         </section>
         <div class="bulk-toolbar" id="bulk-toolbar" hidden>
+          <button class="bulk-toolbar-toggle" id="bulk-toolbar-toggle" type="button" aria-expanded="true" aria-controls="bulk-toolbar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Eszközök</span></button>
           <div class="bulk-search-controls">
             <label class="bulk-search-wrap" aria-label="Keresés a galériában">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
@@ -450,6 +464,20 @@ const title = "PicPocket";
       let activeSearch = "";
       const photoGrid = document.querySelector("#photo-grid");
       const bulkToolbar = document.querySelector("#bulk-toolbar");
+      const bulkToolbarToggle = document.querySelector("#bulk-toolbar-toggle");
+      let lastWindowScrollY = window.scrollY;
+      bulkToolbarToggle.addEventListener("click", () => {
+        const collapsed = bulkToolbar.classList.toggle("is-collapsed");
+        bulkToolbarToggle.setAttribute("aria-expanded", String(!collapsed));
+      });
+      window.addEventListener("scroll", () => {
+        const currentY = window.scrollY;
+        if (window.matchMedia("(max-width: 640px)").matches && currentY > 140 && currentY > lastWindowScrollY + 5) {
+          bulkToolbar.classList.add("is-collapsed");
+          bulkToolbarToggle.setAttribute("aria-expanded", "false");
+        }
+        lastWindowScrollY = currentY;
+      }, { passive: true });
       const bulkCount = document.querySelector("#bulk-count");
       const bulkSelectLoaded = document.querySelector("#bulk-select-loaded");
       const bulkCollection = document.querySelector("#bulk-collection");
