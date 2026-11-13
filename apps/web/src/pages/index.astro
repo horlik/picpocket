@@ -1439,7 +1439,13 @@ const title = "PicPocket";
         }
         photoFiles.value = "";
         uploadButton.disabled = false;
-        await loadGallery();
+        if (uploaded > 0) {
+          activeCollectionId = "";
+          activeCategoryId = "";
+          searchInput.value = "";
+          gallerySort.value = "uploaded_desc";
+          await Promise.all([loadLibraryNavigation(), loadGallery("")]);
+        }
         galleryStatus.textContent = uploaded + " fotó feltöltve" + (failed ? ", " + failed + " sikertelen." : ".");
       });
 
