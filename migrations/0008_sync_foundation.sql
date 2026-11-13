@@ -56,6 +56,11 @@ CREATE TABLE sync_receipts (
   UNIQUE(device_id, photo_id, sha256)
 );
 
+-- Existing photos receive one initial event so the first Sync can build a full local archive.
+-- This baseline is inserted before triggers are installed to avoid duplicate events.
+INSERT INTO sync_changes(user_id, photo_id, change_type, metadata_revision)
+SELECT user_id, id, 'photo_created', metadata_revision FROM photos;
+
 -- New photos start at revision 1 and produce an initial invalidation event.
 CREATE TRIGGER sync_photos_after_insert
 AFTER INSERT ON photos
@@ -226,22 +231,5 @@ BEGIN
   WHERE c.folder_id = NEW.id;
 END;
 
-CREATE TRIGGER sync_folders_before_delete
-BEFORE DELETE ON collection_folders
-BEGIN
-  UPDATE photos SET metadata_revision = metadata_revision + 1
-  WHERE id IN (
-    SELECT a.photo_id FROM collection_photo_assignments a
-    JOIN collections c ON c.id = a.collection_id WHERE c.folder_id = OLD.id
-  );
-  INSERT INTO sync_changes(user_id, photo_id, change_type, metadata_revision)
-  SELECT DISTINCT p.user_id, p.id, 'photo_collections_updated', p.metadata_revision
-  FROM photos p
-  JOIN collection_photo_assignments a ON a.photo_id = p.id
-  JOIN collections c ON c.id = a.collection_id
-  WHERE c.folder_id = OLD.id;
-END;
-
--- Category deletion uses ON DELETE SET NULL; the photos trigger records the
--- resulting category_id change. Collection deletion cascades assignment deletes,
--- which are recorded by the assignment trigger above.
+-- Folder deletion sets collections.folder_id to NULL through the FK action.
+-- The collections update trigger above records each affected photo exactly once.
