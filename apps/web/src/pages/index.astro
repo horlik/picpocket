@@ -960,9 +960,9 @@ const title = "PicPocket";
             });
             photoGrid.append(card);
           }
-          galleryStatus.textContent = data.total
-            ? data.total + (searchTerm ? " találat." : " fotó az archívumban.")
-            : (searchTerm ? "Nincs találat." : "0 fotó · A galéria üres.");
+          galleryStatus.textContent = searchTerm
+            ? (data.total ? data.total + " találat." : "Nincs találat.")
+            : (data.total ? "" : "0 fotó · A galéria üres.");
         } catch {
           galleryStatus.textContent = "A galéria adatai jelenleg nem érhetők el.";
         } finally {
