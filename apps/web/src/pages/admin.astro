@@ -184,7 +184,10 @@ const title = "PicPocket – Adminisztráció";
             <section class="panel" id="trash" aria-labelledby="trash-title">
               <div class="panel-head">
                 <div><div class="eyebrow">Törölt fotók</div><h3 id="trash-title">Lomtár</h3><p class="panel-description">A törölt fotók innen állíthatók vissza vagy távolíthatók el véglegesen.</p></div>
-                <button class="button secondary" id="trash-refresh" type="button">Frissítés</button>
+                <div class="panel-actions">
+                  <button class="button secondary" id="trash-empty" type="button" disabled>Lomtár ürítése</button>
+                  <button class="button secondary" id="trash-refresh" type="button">Frissítés</button>
+                </div>
               </div>
               <div class="muted" id="trash-status" role="status" aria-live="polite">A lomtár betöltése…</div>
               <div class="photo-grid" id="trash-grid"></div>
@@ -205,6 +208,7 @@ const title = "PicPocket – Adminisztráció";
       const trashGrid = document.querySelector("#trash-grid");
       const trashStatus = document.querySelector("#trash-status");
       const trashRefresh = document.querySelector("#trash-refresh");
+      const trashEmpty = document.querySelector("#trash-empty");
       const categoryForm = document.querySelector("#category-form");
       const categoryName = document.querySelector("#category-name");
       const categorySubmit = document.querySelector("#category-submit");
@@ -239,7 +243,9 @@ const title = "PicPocket – Adminisztráció";
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error(data.error || "A lomtár nem tölthető be.");
           trashGrid.replaceChildren();
-          for (const photo of data.photos || []) {
+          const trashedPhotos = data.photos || [];
+          trashEmpty.disabled = trashedPhotos.length === 0;
+          for (const photo of trashedPhotos) {
             const card = document.createElement("article"); card.className = "photo-card";
             const image = document.createElement("img"); image.loading = "lazy";
             image.alt = photo.title || photo.filename || "Törölt fotó";
@@ -269,10 +275,29 @@ const title = "PicPocket – Adminisztráció";
             });
             actions.append(restore, permanentlyDelete); card.append(image, caption, actions); trashGrid.append(card);
           }
-          trashStatus.textContent = data.photos?.length ? data.photos.length + " fotó a lomtárban." : "A lomtár üres.";
+          trashStatus.textContent = trashedPhotos.length
+            ? (trashedPhotos.length === 200 ? "Legalább 200 fotó a lomtárban." : trashedPhotos.length + " fotó a lomtárban.")
+            : "A lomtár üres.";
         } catch (error) { trashStatus.textContent = error instanceof Error ? error.message : "A lomtár nem érhető el."; }
       }
       trashRefresh.addEventListener("click", loadTrash);
+      trashEmpty.addEventListener("click", async () => {
+        if (!window.confirm("Biztosan véglegesen törlöd a lomtár összes fotóját? A művelet nem vonható vissza.")) return;
+        trashEmpty.disabled = true;
+        trashRefresh.disabled = true;
+        trashStatus.textContent = "Lomtár ürítése…";
+        try {
+          const response = await fetch("/backend/api/trash", { method: "DELETE", credentials: "same-origin" });
+          const result = await response.json();
+          if (!response.ok || result.ok !== true) throw new Error(result.error || "A lomtár ürítése nem sikerült.");
+          await loadTrash();
+        } catch (error) {
+          trashStatus.textContent = error instanceof Error ? error.message : "A lomtár ürítése nem sikerült.";
+          trashEmpty.disabled = false;
+        } finally {
+          trashRefresh.disabled = false;
+        }
+      });
 
       async function loadCategories() {
         categoryStatus.textContent = "Kategóriák betöltése…";
