@@ -112,10 +112,11 @@ const title = "PicPocket";
       :global(.photo-select input) { width: 18px; height: 18px; margin: 0; accent-color: #ddd; cursor: pointer; }
       @media (hover: none) { :global(.photo-select) { display: inline-flex; } }
       @media (max-width: 640px) {
-        .bulk-toolbar { position: fixed; top: 72px; left: 0; right: 0; z-index: 110; width: 100%; max-width: none; margin: 0; gap: 5px; padding: 7px 10px; border-right: 0; border-left: 0; border-radius: 0 0 9px 9px; }
-        .bulk-toolbar-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 34px; padding: 0 10px; border: 1px solid #353535; border-radius: 7px; background: #202020; color: #bbb; font-size: 11px; }
+        .bulk-toolbar { position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 110; display: flex; flex-direction: column; align-items: stretch; width: 100%; max-width: none; margin: 0; gap: 8px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); border-right: 0; border-left: 0; border-bottom: 0; border-radius: 10px 10px 0 0; background: rgba(23,23,23,.98); }
+        .bulk-toolbar-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid #353535; border-radius: 7px; background: #202020; color: #bbb; font-size: 12px; }
         .bulk-toolbar-toggle svg { width: 16px; height: 16px; }
-        .bulk-toolbar.is-collapsed { width: 100%; max-width: none; }
+        .bulk-toolbar.is-collapsed { gap: 0; }
+        .bulk-toolbar.is-collapsed > :not(.bulk-toolbar-toggle) { display: none !important; }
         .bulk-toolbar.is-collapsed > :not(.bulk-toolbar-toggle) { display: none !important; }
         .bulk-search-controls { flex: 1 1 100%; min-width: 0; max-width: none; }
         .bulk-search-wrap { flex: 1 1 auto; max-width: none; }
@@ -465,19 +466,22 @@ const title = "PicPocket";
       const photoGrid = document.querySelector("#photo-grid");
       const bulkToolbar = document.querySelector("#bulk-toolbar");
       const bulkToolbarToggle = document.querySelector("#bulk-toolbar-toggle");
-      let lastWindowScrollY = window.scrollY;
+      const mobileToolbarQuery = window.matchMedia("(max-width: 640px)");
+      function syncBulkToolbarMode() {
+        if (mobileToolbarQuery.matches) {
+          bulkToolbar.classList.add("is-collapsed");
+          bulkToolbarToggle.setAttribute("aria-expanded", "false");
+        } else {
+          bulkToolbar.classList.remove("is-collapsed");
+          bulkToolbarToggle.setAttribute("aria-expanded", "true");
+        }
+      }
+      syncBulkToolbarMode();
       bulkToolbarToggle.addEventListener("click", () => {
         const collapsed = bulkToolbar.classList.toggle("is-collapsed");
         bulkToolbarToggle.setAttribute("aria-expanded", String(!collapsed));
       });
-      window.addEventListener("scroll", () => {
-        const currentY = window.scrollY;
-        if (window.matchMedia("(max-width: 640px)").matches && currentY > 140 && currentY > lastWindowScrollY + 5) {
-          bulkToolbar.classList.add("is-collapsed");
-          bulkToolbarToggle.setAttribute("aria-expanded", "false");
-        }
-        lastWindowScrollY = currentY;
-      }, { passive: true });
+      mobileToolbarQuery.addEventListener("change", syncBulkToolbarMode);
       const bulkCount = document.querySelector("#bulk-count");
       const bulkSelectLoaded = document.querySelector("#bulk-select-loaded");
       const bulkCollection = document.querySelector("#bulk-collection");
