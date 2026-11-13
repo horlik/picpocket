@@ -160,3 +160,27 @@ A feltérképezés után külön implementációs feladatként lehet:
 5. a tombstone megőrzését bevezetni.
 
 A jelen dokumentum kizárólag a műveletek feltérképezése. Kód, adatbázis, Sync kliens és felhasználói felület nem változott.
+
+
+## 12. Megvalósítási állapot — Sync foundation
+
+A `migrations/0008_sync_foundation.sql` migráció a fenti eseménykezelés alapját D1-triggerként valósítja meg. Ennek előnye, hogy az esemény és a metaadat-revízió az API-végponttól függetlenül, ugyanabban a D1-műveletben keletkezik. Így a meglévő egyedi és tömeges API-végpontok is automatikusan lefedhetők.
+
+A triggeres lefedettség:
+- fotó létrehozása és a Sidecar v1 scalar mezőinek változása;
+- címke-hozzárendelés, címke törlése és címkenév-változás;
+- kategórianév-változás és kategória törlése miatti leválasztás;
+- közvetlen kollekció-hozzárendelés hozzáadása/eltávolítása;
+- kollekció címének/mappájának változása;
+- mappanév-változás és mappatörlés miatti leválasztás;
+- lomtár, visszaállítás, végleges törlés és eredeti tárolási státusz változása.
+
+Az API-ban létrejött:
+- `GET /api/sync/changes?after=<change_id>&limit=<1..500>` — lapozott változáslista;
+- `GET /api/sync/photos/:id/sidecar` — Sidecar v1 pillanatkép.
+
+A két végpont a jelenlegi webes session-hitelesítést használja. Eszköztokenes hitelesítés, párosítás, visszaigazolás és R2-eredeti törlés még nem része ennek a commit-sorozatnak.
+
+**Fontos migrációs korlát:** a `photos.object_key` nullable-vé alakítása nincs benne a `0008` migrációban. A jelenlegi D1-séma biztonságos táblarebuildje külön migrációt igényel; az eredeti R2-objektum törlését addig nem szabad implementálni. A jelenlegi kulcsérték megőrizhető, miközben a tárolási státusz külön jelzi, hogy az R2-objektum már nem létezik.
+
+A migrációt és az API-t még nem futtattuk éles D1-en, és Worker deploy sem történt.
