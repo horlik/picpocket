@@ -511,8 +511,6 @@ app.get("/api/gallery", async (c) => {
       taken_asc: "COALESCE(p.taken_at, p.uploaded_at) ASC",
       uploaded_desc: "p.uploaded_at DESC",
       uploaded_asc: "p.uploaded_at ASC",
-      title_asc: "COALESCE(NULLIF(TRIM(p.title), ''), p.original_filename) COLLATE NOCASE ASC",
-      title_desc: "COALESCE(NULLIF(TRIM(p.title), ''), p.original_filename) COLLATE NOCASE DESC",
       rating_desc: "COALESCE(p.rating, 0) DESC, COALESCE(p.taken_at, p.uploaded_at) DESC"
     };
     const orderBy = sortOrders[requestedSort] ?? sortOrders.taken_desc;
@@ -570,28 +568,18 @@ app.get("/api/gallery", async (c) => {
     const countSql = `SELECT COUNT(*) AS total FROM photos p WHERE ${conditions.join(" AND ")}`;
     const countResult = await c.env.DB.prepare(countSql).bind(...bindings).first<{ total: number }>();
     const total = Number(countResult?.total ?? 0);
-    const isTitleSort = requestedSort === "title_asc" || requestedSort === "title_desc";
     const idsOnly = c.req.query("idsOnly") === "1";
     const selectFields = idsOnly
-      ? (isTitleSort ? "p.id, p.original_filename AS filename, p.title" : "p.id")
+      ? "p.id"
       : `p.id, p.original_filename AS filename, p.title, p.description, p.rating,
          p.width, p.height, p.taken_at, p.uploaded_at, p.processing_status,
          p.camera_make, p.camera_model, p.lens_model, p.focal_length,
          p.aperture, p.shutter_speed, p.iso, p.flag_status, p.color_label`;
     const sql = `SELECT ${selectFields}
                  FROM photos p WHERE ${conditions.join(" AND ")}
-                 ORDER BY ${isTitleSort ? "p.id ASC" : orderBy + ", p.id ASC"}${idsOnly || isTitleSort ? "" : ` LIMIT ${pageSize} OFFSET ${offset}`}`;
+                 ORDER BY ${orderBy}, p.id ASC${idsOnly ? "" : ` LIMIT ${pageSize} OFFSET ${offset}`}`;
     const result = await c.env.DB.prepare(sql).bind(...bindings).all();
-    let photos = result.results ?? [];
-    if (isTitleSort) {
-      const collator = new Intl.Collator("hu-HU", { sensitivity: "base", numeric: true });
-      const direction = requestedSort === "title_desc" ? -1 : 1;
-      photos.sort((a, b) => direction * collator.compare(
-        ((a.title as string | null)?.trim() || a.filename || ""),
-        ((b.title as string | null)?.trim() || b.filename || "")
-      ) || String(a.id).localeCompare(String(b.id)));
-      if (!idsOnly) photos = photos.slice(offset, offset + pageSize);
-    }
+    const photos = result.results ?? [];
     if (idsOnly) return c.json({ ok: true, photoIds: photos.map(photo => photo.id), total });
     return c.json({ ok: true, photos, limit: pageSize, offset, total, hasMore: offset + photos.length < total, query: rawSearch, sort: requestedSort in sortOrders ? requestedSort : "taken_desc", storageReady: true });
   } catch {
