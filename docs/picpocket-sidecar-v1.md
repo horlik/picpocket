@@ -74,7 +74,12 @@ Az alábbi példa a teljes v1 alakot mutatja. A mezők értékei szemléltetők;
     "focalLength": 23,
     "aperture": 2.8,
     "shutterSpeed": 0.004,
-    "iso": 400
+    "iso": 400,
+    "gps": {
+      "latitude": 47.78,
+      "longitude": 19.13,
+      "altitude": 112.5
+    }
   },
   "ai": {
     "description": "Folyóparti város látképe.",
@@ -170,7 +175,7 @@ Az EXIF v1-ben nem a teljes nyers `exif_json` kerül exportálásra, hanem egy e
 | `shutterSpeed` | number vagy null | Expozíciós idő másodpercben |
 | `iso` | integer vagy null | ISO-érzékenység |
 
-Az `exif` objektum opcionális. Ha létezik, a felsorolt mezők mindegyike jelen legyen; az ismeretlen érték `null`. Az export nem tartalmaz GPS-koordinátát, GPS-helynevet, sorozatszámot, tulajdonosnevet, eszközazonosítót vagy más, személyes adatot felfedő EXIF-mezőt. A nyers EXIF JSON v1-ben nem exportálható.
+Az `exif` objektum opcionális. Ha létezik, a felsorolt mezők mindegyike jelen legyen; az ismeretlen érték `null`. A `gps` alobjektum csak akkor szerepel, ha az eredeti EXIF tényleges GPS-koordinátát tartalmaz. A szélesség és hosszúság decimális fokban, WGS84 koordinátarendszerben tárolandó; a szélesség -90 és +90, a hosszúság -180 és +180 közötti szám. A magasság méterben értendő, és lehet `null`. GPS-helynév vagy automatikusan geokódolt cím nem része a v1-nek.\n\nA GPS-adat a térképes keresés alapja: a rendszer kizárólag az eredeti EXIF-ben szereplő koordinátákat használja helymeghatározásra. Ha egy fotóban nincs GPS, nem kap becsült vagy kézzel megadott koordinátát. Az ilyen fotó helye – ha szükséges – hagyományos felhasználói kulcsszóként/címkeként jelölhető, de ez nem teszi térképen elhelyezhetővé. A nyers EXIF JSON v1-ben nem exportálható; sorozatszám, tulajdonosnév és más, a térképes kereséshez nem szükséges azonosító adat nem exportálható.
 
 ### 3.5 `ai`
 
@@ -199,7 +204,7 @@ A v1 sidecar nem tartalmazza:
 - helyi archívumútvonalat vagy helyi fájlrendszer-metaadatot;
 - Sync-eszközazonosítót, tokent, utolsó szinkron időpontot vagy helyi állapotot;
 - R2 objektumkulcsot, R2-tárolási státuszt vagy letöltési URL-t;
-- nyers EXIF JSON-t, GPS-adatot és egyéb személyes EXIF-azonosítókat;
+- nyers EXIF JSON-t és a térképes kereséshez nem szükséges személyes EXIF-azonosítókat (például sorozatszámot, tulajdonosnevet);\n- GPS-koordinátát csak akkor, ha az eredeti EXIF nem tartalmazott ilyen adatot; a valós EXIF GPS-koordináta viszont exportálható az `exif.gps` mezőben;
 - crop-beállításokat;
 - feldolgozási státuszt;
 - thumbnail vagy preview objektumkulcsot.
@@ -313,12 +318,12 @@ Ez a típus a sidecar-export szerződése. Nem szabad összekeverni a jelenlegi 
 | `metadata.flagStatus`, `colorLabel` | `photos.flag_status`, `photos.color_label` |
 | `metadata.tags` | `photo_tags` + `tags` |
 | `metadata.collections` | `collection_photo_assignments` + `collections` + `collection_folders` |
-| `exif` | normalizált EXIF oszlopok a `photos` rekordból |
+| `exif` | normalizált EXIF oszlopok és GPS-koordináták a `photos` rekordból; a GPS strukturált mezői a térképes kereséshez indexelendők |
 | `ai.description`, `ai.indexedAt` | `photos.ai_description`, `photos.ai_indexed_at` |
 | `sync.metadataRevision` | bevezetendő `photos.metadata_revision` |
 | `sync.exportedAt` | export API által generált időpont |
 
-A tárolási állapot és a helyi fájlútvonal szándékosan nem része a sidecar-adatmodellnek.
+A tárolási állapot és a helyi fájlútvonal szándékosan nem része a sidecar-adatmodellnek. A térképes kereséshez szükséges koordináták kizárólag az eredeti EXIF GPS-adataiból származhatnak; a D1-ben külön, strukturált mezőként is tárolandók és térbeli lekérdezésre alkalmas indexelést igényelnek. A GPS nélküli fotók kulcsszavai nem helyettesítik a koordinátákat.
 
 ## 9. Implementációs határ
 
