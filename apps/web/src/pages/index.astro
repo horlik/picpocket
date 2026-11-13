@@ -333,6 +333,7 @@ const title = "PicPocket";
             </label>
             <div class="bulk-selection-actions">
               <button class="bulk-icon-button" id="bulk-select-loaded" type="button" title="Összes találat kijelölése" aria-label="Összes találat kijelölése"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/></svg></button>
+              <button class="bulk-icon-button" id="bulk-clear" type="button" title="Kijelölés törlése" aria-label="Kijelölés törlése"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
                 </div>
           </div>
           <select class="bulk-sort-select" id="gallery-sort" aria-label="Fotók rendezése" title="Fotók rendezése">
@@ -349,7 +350,6 @@ const title = "PicPocket";
           <select id="bulk-category" aria-label="Kategória kiválasztása"><option value="">Kategória…</option></select>
           <button class="bulk-icon-button" id="bulk-set-category" type="button" title="Kategória alkalmazása" aria-label="Kategória alkalmazása"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
           <button class="bulk-icon-button danger" id="bulk-trash" type="button" title="Lomtárba helyezés" aria-label="Lomtárba helyezés"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>
-          <button class="bulk-icon-button" id="bulk-clear" type="button" title="Kijelölés törlése" aria-label="Kijelölés törlése"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
         <div class="photo-grid" id="photo-grid"></div>
         <div class="gallery-more-wrap" id="gallery-more-wrap" hidden><span class="muted" id="gallery-progress"></span><button class="button secondary" id="gallery-more" type="button">További fotók betöltése</button></div>
