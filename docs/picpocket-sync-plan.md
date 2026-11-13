@@ -339,3 +339,22 @@ Az első kiadás akkor tekinthető használhatónak, ha:
 ---
 
 **Tervezési megjegyzés:** a jelenlegi PicPocket-kód és adatbázis nem tartalmazza még a teljes Sync-folyamatot. A fenti adatbázis-mezők, végpontok, változásnapló és Windows kliens fejlesztendő elemek, nem meglévő funkciók.
+
+
+## 17. Tárolási hely jelzése a PicPocket felületén
+
+Minden fotónál látható legyen, hogy az eredeti JPG online vagy helyben érhető-e el. A jelzés ne csak a Sync alkalmazásban, hanem a PicPocket webes felületén is jelenjen meg.
+
+- **Galéria:** kisméretű státuszjelzés minden fotó bélyegképén.
+- **Részletes nézet:** szöveges, pontosabb tárolási állapot.
+- **Szűrés:** külön „Online” és „Helyben” szűrési lehetőség.
+
+A státuszok megjelenítése:
+- `cloud_pending`: **Online**.
+- `local_verified`: **Helyben**.
+- `delete_pending`: **Helyi – felhő törlése folyamatban**.
+- `cloud_deleted`: **Helyben**.
+
+A „Helyben” azt jelenti, hogy a Sync által kezelt elsődleges PC-archívumban van SHA-256 alapján ellenőrzött eredeti. Nem jelenti azt, hogy NAS-mentés is rendelkezésre áll. Ezt a részletes nézetben külön jelezni kell.
+
+A tárolási hely a fotó életciklusától független tulajdonság: a lomtárba helyezés önmagában nem változtatja meg az online/helyi státuszt.
