@@ -178,7 +178,10 @@ const title = "PicPocket";
       .detail-toolbar, .detail-navigation { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
       .detail-toolbar { color: #aaa; border-bottom: 1px solid #292929; padding: 0 2px 10px; }
        .detail-navigation { border-top: 1px solid #292929; padding: 8px 2px 0; min-width: 0; }
-      .detail-navigation #detail-prev, .detail-navigation #detail-next { min-width: 36px; width: 36px; height: 34px; padding: 0; display: inline-grid; place-items: center; font-size: 18px; }\n      .detail-toolbar-actions { display: flex; align-items: center; gap: 7px; }\n      .detail-icon-button { min-width: 34px; width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; }\n      .detail-icon-button svg, .detail-navigation #detail-prev svg, .detail-navigation #detail-next svg { width: 17px; height: 17px; }
+      .detail-navigation #detail-prev, .detail-navigation #detail-next { min-width: 36px; width: 36px; height: 34px; padding: 0; display: inline-grid; place-items: center; font-size: 18px; }
+      .detail-toolbar-actions { display: flex; align-items: center; gap: 7px; }
+      .detail-icon-button { min-width: 34px; width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; }
+      .detail-icon-button svg, .detail-navigation #detail-prev svg, .detail-navigation #detail-next svg { width: 17px; height: 17px; }
       .detail-quick-controls { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 12px; }
       .detail-quick-controls .rating-stars, .detail-quick-controls .photo-label-controls { margin: 0; gap: 1px; }
       .detail-quick-controls .rating-star, .detail-quick-controls .rating-clear, .detail-quick-controls .photo-label-controls button { min-width: 22px; width: 22px; height: 25px; padding: 1px; font-size: 16px; }
@@ -591,7 +594,8 @@ const title = "PicPocket";
       const uploadButton = document.querySelector("#upload-button");
       const emptyState = document.querySelector("#empty-state");
       const photoDetail = document.querySelector("#photo-detail");
-      const detailImage = document.querySelector("#detail-image");\n      const detailImageWrap = document.querySelector(".detail-image-wrap");
+      const detailImage = document.querySelector("#detail-image");
+      const detailImageWrap = document.querySelector(".detail-image-wrap");
       const detailPosition = document.querySelector("#detail-position");
       const detailClose = document.querySelector("#detail-close");
       const detailDownload = document.querySelector("#detail-download");
@@ -1301,7 +1305,22 @@ const title = "PicPocket";
       }
       detailClose.addEventListener("click", closePhoto);
       detailPrev.addEventListener("click", async () => { if (currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto(); } });
-      detailNext.addEventListener("click", async () => { if (currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); } });\n      let touchStartX = 0;\n      let touchStartY = 0;\n      detailImageWrap.addEventListener("touchstart", event => {\n        if (event.touches.length !== 1) return;\n        touchStartX = event.touches[0].clientX;\n        touchStartY = event.touches[0].clientY;\n      }, { passive: true });\n      detailImageWrap.addEventListener("touchend", async event => {\n        if (photoDetail.hidden || !event.changedTouches.length) return;\n        const deltaX = event.changedTouches[0].clientX - touchStartX;\n        const deltaY = event.changedTouches[0].clientY - touchStartY;\n        if (Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;\n        if (deltaX < 0 && currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); }\n        else if (deltaX > 0 && currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto(); }\n      }, { passive: true });
+      detailNext.addEventListener("click", async () => { if (currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); } });
+      let touchStartX = 0;
+      let touchStartY = 0;
+      detailImageWrap.addEventListener("touchstart", event => {
+        if (event.touches.length !== 1) return;
+        touchStartX = event.touches[0].clientX;
+        touchStartY = event.touches[0].clientY;
+      }, { passive: true });
+      detailImageWrap.addEventListener("touchend", async event => {
+        if (photoDetail.hidden || !event.changedTouches.length) return;
+        const deltaX = event.changedTouches[0].clientX - touchStartX;
+        const deltaY = event.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
+        if (deltaX < 0 && currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); }
+        else if (deltaX > 0 && currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto(); }
+      }, { passive: true });
       document.addEventListener("keydown", async (event) => {
         if (photoDetail.hidden) return;
         if (event.key === "Escape") { closePhoto(); return; }
