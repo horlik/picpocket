@@ -194,6 +194,11 @@ const title = "PicPocket";
        .detail-image-wrap { min-height: 0; min-width: 0; display: grid; place-items: center; overflow: hidden; padding: 4px; }
        .swipe-hint { display: none; }
       .detail-image { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; filter: drop-shadow(0 12px 28px rgba(0,0,0,.28)); }
+      .detail-image.transition-next { animation: detail-image-next 180ms ease-out both; }
+      .detail-image.transition-prev { animation: detail-image-prev 180ms ease-out both; }
+      @keyframes detail-image-next { from { opacity: .55; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+      @keyframes detail-image-prev { from { opacity: .55; transform: translateX(-12px); } to { opacity: 1; transform: translateX(0); } }
+      @media (prefers-reduced-motion: reduce) { .detail-image.transition-next, .detail-image.transition-prev { animation: none; } }
       .detail-sidebar { min-height: 0; padding: 26px 24px 34px; border-left: 1px solid #303030; overflow-y: auto; background: #151515; }
       .detail-sidebar h3 { margin: 0 0 22px; font-size: 19px; letter-spacing: -.025em; }
       .detail-edit-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #2b2b2b; }
@@ -1128,7 +1133,12 @@ const title = "PicPocket";
         await showCurrentPhoto();
       }
 
-      async function showCurrentPhoto() {
+      async function showCurrentPhoto(direction = "") {
+        detailImage.classList.remove("transition-next", "transition-prev");
+        if (direction) {
+          void detailImage.offsetWidth;
+          detailImage.classList.add(direction === "next" ? "transition-next" : "transition-prev");
+        }
         const photo = galleryPhotos[currentPhotoIndex];
         if (!photo) return;
         detailStatus.textContent = "Adatok betöltése…";
@@ -1317,8 +1327,8 @@ const title = "PicPocket";
         currentPhotoIndex = -1;
       }
       detailClose.addEventListener("click", closePhoto);
-      detailPrev.addEventListener("click", async () => { if (currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto(); } });
-      detailNext.addEventListener("click", async () => { if (currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); } });
+      detailPrev.addEventListener("click", async () => { if (currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto("prev"); } });
+      detailNext.addEventListener("click", async () => { if (currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto("next"); } });
       let touchStartX = 0;
       let touchStartY = 0;
       detailImageWrap.addEventListener("touchstart", event => {
@@ -1331,8 +1341,8 @@ const title = "PicPocket";
         const deltaX = event.changedTouches[0].clientX - touchStartX;
         const deltaY = event.changedTouches[0].clientY - touchStartY;
         if (Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
-        if (deltaX < 0 && currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto(); }
-        else if (deltaX > 0 && currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto(); }
+        if (deltaX < 0 && currentPhotoIndex < galleryPhotos.length - 1) { currentPhotoIndex++; await showCurrentPhoto("next"); }
+        else if (deltaX > 0 && currentPhotoIndex > 0) { currentPhotoIndex--; await showCurrentPhoto("prev"); }
       }, { passive: true });
       document.addEventListener("keydown", async (event) => {
         if (photoDetail.hidden) return;
@@ -1343,12 +1353,12 @@ const title = "PicPocket";
         if (event.key === "ArrowLeft" && currentPhotoIndex > 0) {
           event.preventDefault();
           currentPhotoIndex--;
-          await showCurrentPhoto();
+          await showCurrentPhoto("prev");
         }
         if (event.key === "ArrowRight" && currentPhotoIndex < galleryPhotos.length - 1) {
           event.preventDefault();
           currentPhotoIndex++;
-          await showCurrentPhoto();
+          await showCurrentPhoto("next");
         }
       });
       detailForm.addEventListener("submit", async (event) => {
