@@ -112,10 +112,10 @@ const title = "PicPocket";
       :global(.photo-select input) { width: 18px; height: 18px; margin: 0; accent-color: #ddd; cursor: pointer; }
       @media (hover: none) { :global(.photo-select) { display: inline-flex; } }
       @media (max-width: 640px) {
-        .bulk-toolbar { gap: 5px; padding: 6px; }
-        .bulk-toolbar-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 0 10px; border: 1px solid #353535; border-radius: 7px; background: #202020; color: #bbb; font-size: 11px; }
+        .bulk-toolbar { position: fixed; top: 72px; left: 0; right: 0; z-index: 110; width: 100%; max-width: none; margin: 0; gap: 5px; padding: 7px 10px; border-right: 0; border-left: 0; border-radius: 0 0 9px 9px; }
+        .bulk-toolbar-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 34px; padding: 0 10px; border: 1px solid #353535; border-radius: 7px; background: #202020; color: #bbb; font-size: 11px; }
         .bulk-toolbar-toggle svg { width: 16px; height: 16px; }
-        .bulk-toolbar.is-collapsed { width: max-content; max-width: calc(100% - 12px); }
+        .bulk-toolbar.is-collapsed { width: 100%; max-width: none; }
         .bulk-toolbar.is-collapsed > :not(.bulk-toolbar-toggle) { display: none !important; }
         .bulk-search-controls { flex: 1 1 100%; min-width: 0; max-width: none; }
         .bulk-search-wrap { flex: 1 1 auto; max-width: none; }
