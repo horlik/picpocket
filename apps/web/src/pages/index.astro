@@ -194,10 +194,10 @@ const title = "PicPocket";
        .detail-image-wrap { min-height: 0; min-width: 0; display: grid; place-items: center; overflow: hidden; padding: 4px; }
        .swipe-hint { display: none; }
       .detail-image { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; filter: drop-shadow(0 12px 28px rgba(0,0,0,.28)); }
-      .detail-image.transition-next { animation: detail-image-next 180ms ease-out both; }
-      .detail-image.transition-prev { animation: detail-image-prev 180ms ease-out both; }
-      @keyframes detail-image-next { from { opacity: .55; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
-      @keyframes detail-image-prev { from { opacity: .55; transform: translateX(-12px); } to { opacity: 1; transform: translateX(0); } }
+      .detail-image.transition-next { animation: detail-image-next 220ms cubic-bezier(.2,.7,.25,1) both; }
+      .detail-image.transition-prev { animation: detail-image-prev 220ms cubic-bezier(.2,.7,.25,1) both; }
+      @keyframes detail-image-next { from { opacity: .35; transform: translateX(26px); } to { opacity: 1; transform: translateX(0); } }
+      @keyframes detail-image-prev { from { opacity: .35; transform: translateX(-26px); } to { opacity: 1; transform: translateX(0); } }
       @media (prefers-reduced-motion: reduce) { .detail-image.transition-next, .detail-image.transition-prev { animation: none; } }
       .detail-sidebar { min-height: 0; padding: 26px 24px 34px; border-left: 1px solid #303030; overflow-y: auto; background: #151515; }
       .detail-sidebar h3 { margin: 0 0 22px; font-size: 19px; letter-spacing: -.025em; }
@@ -1133,12 +1133,16 @@ const title = "PicPocket";
         await showCurrentPhoto();
       }
 
+      let pendingDetailTransition = "";
+      detailImage.addEventListener("load", () => {
+        detailImage.classList.remove("transition-next", "transition-prev");
+        if (!pendingDetailTransition) return;
+        detailImage.classList.add(pendingDetailTransition === "next" ? "transition-next" : "transition-prev");
+        pendingDetailTransition = "";
+      });
       async function showCurrentPhoto(direction = "") {
         detailImage.classList.remove("transition-next", "transition-prev");
-        if (direction) {
-          void detailImage.offsetWidth;
-          detailImage.classList.add(direction === "next" ? "transition-next" : "transition-prev");
-        }
+        pendingDetailTransition = direction;
         const photo = galleryPhotos[currentPhotoIndex];
         if (!photo) return;
         detailStatus.textContent = "Adatok betöltése…";
