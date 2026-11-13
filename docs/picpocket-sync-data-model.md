@@ -1,340 +1,295 @@
-# PicPocket Sync — D1-adatmodell és szinkronizációs állapotgép
+# PicPocket Sync — végleges D1-adatmodell és változásnapló
 
-**Állapot:** részletes tervezési specifikáció  
-**Kapcsolódó dokumentum:** [picpocket-sync-plan.md](./picpocket-sync-plan.md)  
-**Hatókör:** adatmodell, változásnapló, eszközregisztráció, szinkronizációs állapotok és tranzakciós szabályok.  
-**Nem végrehajtási terv:** az alábbi SQL-részletek javaslatok, nem alkalmazható migrációk. A működő adatbázis és API nem változott.
+**Állapot:** elfogadott tervezési alap a Sync első verziójához  
+**Hatókör:** D1-adatmodell, metaadat-revízió, változásnapló, eszközregisztráció, visszaigazolások és szinkronizációs invariánsok.  
+**Végrehajtási státusz:** specifikáció; nem migráció és nem alkalmazáskód.
 
-## 1. Tervezési alap
+Ez a dokumentum a Sidecar v1 szerződésével és az API-művelettérképpel együtt értelmezendő:
+- [Sidecar JSON v1](./picpocket-sidecar-v1.md)
+- [API változásnaplózási művelettérkép](./picpocket-sync-api-change-map.md)
+- [Sync architektúraterv](./picpocket-sync-plan.md)
+- [D1 migrációs terv](./picpocket-sync-migration-plan.md)
 
-A jelenlegi adatmodellben a fotó metaadatai több helyen találhatók:
-- `photos`: fájlnév, SHA-256, méret, méretek, készítés dátuma, cím, leírás, értékelés, EXIF, zászló és színjelölés;
-- `photo_tags` és `tags`: címkék, a címke forrásával;
-- `collection_photo_assignments`: közvetlen kollekció-hozzárendelések;
-- `collections` és `collection_folders`: kollekciók és mappáik;
-- `photo_crops`: nem destruktív kivágási beállítások.
+## 1. Végleges döntések
 
-A Sync-nek ezekből kell egyetlen, teljes sidecar-pillanatképet előállítania. Nem szabad külön, kézzel karbantartott metaadatmásolatot bevezetni a felhőben.
+1. A D1 marad a felhőbeli metaadatok egyetlen hiteles forrása. A sidecar minden alkalommal ebből készülő pillanatkép.
+2. A `metadata_revision` fotónkénti verzió; a `change_id` fiókszintű, globális változási kurzor. A két érték nem helyettesíti egymást.
+3. A változásnapló minden eseménye egy fotóhoz kötött. Nincs külön, kliens által értelmezendő kollekció- vagy címke-entitásfolyam. Ha egy kollekció, mappa vagy kategória változása több sidecart érint, minden érintett fotó külön eseményt kap.
+4. A változásnapló `photo_id` mezőjére nem kerül idegen kulcs a `photos` táblára. Így a fotó végleges törlése után is megmaradhat a tombstone esemény.
+5. A lomtárba helyezés, visszaállítás, végleges törlés és az eredeti R2-tárolási állapot külön Sync-életciklus-esemény. Ezek önmagukban nem növelik a metaadat-revíziót.
+6. Az első Windows Sync kiadás egy tulajdonoshoz egy aktív eszközt enged. Az eszköz visszavonása nem változtatja meg a fotók állapotát.
+7. A változásnapló az első kiadásban korlátlan ideig megőrzendő. Automatikus takarítás és kurzorlejárat nem része a v1-nek.
+8. A Sync csak a sikeresen helyi végleges helyre írt és SHA-256-tal ellenőrzött JPG után kérheti az R2-eredeti törlését.
+9. A felhő lomtárának ürítése és a helyi Lomtár ürítése egymástól független művelet.
+10. A crop-beállítások nem részei a Sidecar v1-nek, ezért a v1 változásnapló sem kezeli őket metaadat-módosításként.
 
-A megoldás három egymástól független változástípust kezel:
-1. **Eredeti fájl állapota:** R2-ben van-e még az eredeti, illetve igazolta-e a PC a helyi példányt.
-2. **Fotó-metaadat állapota:** változott-e a sidecar tartalma.
-3. **Fotó életciklusa:** aktív, PicPocket-lomtárban van, vagy véglegesen törölték.
+## 2. A jelenlegi D1-séma ellenőrzött kiindulópontja
 
-Ezeket nem szabad egyetlen státuszmezőbe összemosni. Például egy fotó lehet egyszerre `cloud_deleted` és `trashed`.
+A migrációk a repó gyökérszintű `migrations/` könyvtárában vannak, nem az `apps/api/migrations/` alatt. A jelenlegi sorozat `0001_initial.sql`–`0007_collection_folders.sql`.
 
-## 2. Javasolt D1-táblák
+A Sync szempontjából releváns tényleges táblák:
+- `photos`: fotórekord, eredeti R2-kulcs, hash, fájlméret, EXIF és metaadatok;
+- `photo_tags` + `tags`: címke-hozzárendelések és címkeforrás;
+- `collection_photo_assignments`: közvetlen fotó–kollekció hozzárendelések;
+- `collections` + `collection_folders`: kollekciók és mappák;
+- `collection_photos`: az alkalmazás kollekciótagságának / Beérkezett állapotának kezelése;
+- `photo_crops`: crop-adatok, kizárva a Sidecar v1-ből.
 
-### 2.1 `photos` bővítése
+A Sidecar v1 `metadata.collections` tömbjének forrása a közvetlen `collection_photo_assignments` kapcsolat, nem a `collection_photos` számított vagy rendszerbeli tagsága. A Beérkezett rendszerkollekció nem kerül a sidecarba.
 
-A jelenlegi `object_key TEXT NOT NULL UNIQUE` mező nem elegendő, ha az eredeti R2-objektum törlése után is meg kell őrizni a fotórekordot. A mező a migrációban nullable-vé alakítandó vagy új, nullable eredeti objektumkulcs-mező bevezetése szükséges. A D1/SQLite oszlop-átalakítási lehetőségeit a tényleges migráció készítésekor ellenőrizni kell.
+A `photos.object_key` jelenleg `TEXT NOT NULL UNIQUE`. Az eredeti R2-objektum archiválás utáni törléséhez nullable-vé kell alakítani. A meglévő `photos.sha256` és `file_size` az eredeti JPG hitelesített azonosító adatai, az archiválás után is megmaradnak.
 
-Javasolt új mezők:
+## 3. A `photos` tábla bővítése
 
-| Mező | Típus | Jelentés |
+A következő mezők szükségesek:
+
+| Mező | Típus | Alapérték | Szabály |
+|---|---|---|---|
+| `original_storage_status` | TEXT NOT NULL | `cloud_pending` | `cloud_pending`, `local_verified`, `delete_pending`, `cloud_deleted` |
+| `metadata_revision` | INTEGER NOT NULL | `1` | Pozitív, monoton növekvő fotóverzió |
+| `local_verified_at` | TEXT NULL | NULL | Sikeres kliensoldali ellenőrzés ideje |
+| `local_verified_sha256` | TEXT NULL | NULL | Visszaigazolt eredeti SHA-256 |
+| `original_deleted_at` | TEXT NULL | NULL | R2-eredeti törlésének ideje |
+| `original_delete_error` | TEXT NULL | NULL | Utolsó, titokmentes R2-törlési hiba |
+
+Az új és migrációkor már meglévő fotók kezdő tárolási állapota `cloud_pending`. A migráció nem feltételez létező helyi példányt.
+
+### 3.1 `object_key` nullable átalakítása
+
+A mező SQL NULL értéket kap, ha az R2-eredetit töröltük. Üres string nem használható hiányjelölésre. A UNIQUE korlátozás a nem NULL kulcsok egyediségét továbbra is biztosítsa.
+
+A táblarebuild előtt a teljes aktuális `photos` definíciót, minden indexet, constraintet és hivatkozást fel kell mérni. Az átalakításnak meg kell őriznie az összes jelenlegi oszlopot, adatot, indexet és idegen kulcsot. A migráció elkészítésekor külön ellenőrizendő a D1/SQLite által támogatott rebuild-sorrend.
+
+### 3.2 Metaadat-revízió szabálya
+
+A `metadata_revision` csak akkor növekszik, ha a Sidecar v1 ténylegesen megváltozik. Egyetlen logikai művelet – például a fotó adatainak és user címkéinek együttes mentése – egyetlen revízióemelést eredményezzen fotónként, nem mezőnként.
+
+Revíziót növel:
+- fotó címének, leírásának vagy értékelésének változása;
+- kategória-hozzárendelés vagy kategórianév változása;
+- flag vagy színcímke változása;
+- user vagy AI címke-hozzárendelés változása, illetve a sidecarban megjelenő címkenév változása;
+- közvetlen kollekció-hozzárendelés változása;
+- hozzárendelt kollekció címének vagy mappájának változása;
+- Sidecar v1-ben szereplő normalizált EXIF/GPS vagy AI mező változása.
+
+Nem növel:
+- azonos érték újramentése;
+- lomtárba helyezés vagy visszaállítás;
+- R2-tárolási státusz, R2-kulcs vagy törlési hiba változása;
+- thumbnail/preview újragenerálása, ha a sidecar nem változik;
+- `exportedAt` újragenerálása;
+- crop módosítása a Sidecar v1 kizárása miatt.
+
+A Sidecar v1 jelenlegi `exif` mezői a normalizált EXIF-adatokból készülnek. A GPS mezők D1-bevezetése és EXIF-visszanyerése külön migrációs/implementációs feladat; addig a GPS nem exportálható kitalált vagy becsült értékkel.
+
+## 4. `sync_changes` — fotónkénti változásnapló
+
+A táblában minden sor egy fotóhoz tartozó, kliens által feldolgozandó változást jelez. Az esemény nem tárol teljes sidecar JSON-t; a kliens az esemény után az aktuális sidecar-pillanatképet kéri le.
+
+### 4.1 Kanonikus mezők
+
+| Mező | Típus | Követelmény |
 |---|---|---|
-| `original_storage_status` | TEXT | `cloud_pending`, `local_verified`, `delete_pending`, `cloud_deleted` |
-| `metadata_revision` | INTEGER | A sidecar tartalmának monoton növekvő revíziója |
-| `local_verified_at` | TEXT NULL | A sikeres helyi ellenőrzés időpontja |
-| `local_verified_sha256` | TEXT NULL | A kliens által visszaigazolt SHA-256 |
-| `original_deleted_at` | TEXT NULL | Az R2-eredeti törlésének időpontja |
-| `original_delete_error` | TEXT NULL | Utolsó R2-törlési hiba rövid, titokmentes leírása |
+| `change_id` | INTEGER PRIMARY KEY AUTOINCREMENT | Globális, monoton kurzor |
+| `user_id` | TEXT NOT NULL REFERENCES users(id) | Tulajdonos |
+| `photo_id` | TEXT NOT NULL | Fotóazonosító; szándékosan nincs FK a `photos` táblára |
+| `change_type` | TEXT NOT NULL | Az alábbi eseményenum egyike |
+| `metadata_revision` | INTEGER NULL | Sidecar-változáskor az új revízió; életciklusnál NULL |
+| `created_at` | TEXT NOT NULL | UTC időbélyeg |
 
-Alapértékek:
-- új feltöltés: `original_storage_status = 'cloud_pending'`;
-- `metadata_revision = 1`;
-- a többi új mező NULL.
+A `photo_id`-n nincs idegen kulcs, mert a fotórekord végleges törlése után is meg kell őrizni a törlési eseményt. A `user_id` a jelenlegi felhasználói rekordhoz kötött marad.
 
-A `photos.sha256` és `file_size` a feltöltött eredetihez tartozó elvárt érték. Ezek a rekord élettartama alatt változatlanok. A Sync visszaigazolásakor a kapott hash-t ezekhez kell hasonlítani.
+Javasolt indexek:
+- `(user_id, change_id)` — kurzor szerinti lapozás;
+- `(user_id, photo_id, change_id)` — fotó eseménytörténete.
 
-**Fontos:** a fotórekordot a sikeres Sync után sem szabad törölni. Az eredeti R2-kulcs NULL lehet, de a fotó, a thumbnail, a preview, a kollekció- és címkekapcsolatok megmaradnak.
+A v1-ben nem szükséges `entity_type`, `entity_id` vagy tetszőleges `payload_json`: az eseményfolyam fotónkénti, a változás részleteit az aktuális sidecar adja. Ez csökkenti a kliensoldali protokoll összetettségét.
 
-### 2.2 `sync_devices`
+### 4.2 Eseményenum
 
-Az első kiadás egyetlen aktív eszközt támogat, de a tábla több eszközre is bővíthető legyen.
+| `change_type` | `metadata_revision` | Jelentés |
+|---|---:|---|
+| `photo_created` | 1 | Új fotó és kezdeti metaadat-pillanatkép |
+| `photo_metadata_updated` | új érték | Fotómező, kategória, címke, EXIF vagy AI sidecaradat változott |
+| `photo_collections_updated` | új érték | Közvetlen kollekciótagság, kollekciócím vagy mappanév változott |
+| `photo_trashed` | NULL | PicPocket-lomtárba került |
+| `photo_restored` | NULL | PicPocket-lomtárból visszaállt |
+| `photo_permanently_deleted` | NULL | Véglegesen törölt tombstone |
+| `photo_original_storage_updated` | NULL | Az eredeti R2-tárolási állapota változott |
 
-Javasolt mezők:
-- `id` TEXT PRIMARY KEY — stabil eszközazonosító;
-- `user_id` TEXT NOT NULL;
-- `device_name` TEXT NOT NULL;
-- `token_hash` TEXT NOT NULL UNIQUE;
-- `created_at` TEXT NOT NULL;
-- `last_seen_at` TEXT NULL;
-- `revoked_at` TEXT NULL;
-- `last_acknowledged_change_id` INTEGER NOT NULL DEFAULT 0.
+A címke-módosítás külön `photo_tags_updated` eseményt is használhat, de a v1 protokollban nem kötelező: a `photo_metadata_updated` elegendő, mivel a kliens a teljes sidecart frissíti. Az implementációban egyetlen egységes esemény is használható minden metaadat-változáshoz; a fenti `photo_collections_updated` külön típus csak diagnosztikai pontosságot ad. A kliens mindkét metaadateseményt azonos módon kezelje.
 
-A nyers token csak a párosítási válaszban jelenhet meg egyszer. D1-ben kizárólag erős kriptográfiai hash tárolható. A token-ellenőrzésnél összehasonlításra alkalmas, biztonságos hash-ellenőrzést kell alkalmazni; a token ne legyen naplózható.
+### 4.3 Mikor kell eseményt létrehozni?
 
-Az első verzióban egy felhasználóhoz egy aktív eszköz regisztrálható. Új gép párosításakor a régi eszközt a felhasználó kifejezetten visszavonja vagy lecseréli. Az eszköz visszavonása nem változtathatja meg a fotók tárolási állapotát.
+- Új fotó: egy `photo_created` esemény, revízió 1.
+- Fotó-metaadat módosítás: fotónként egy metaadatesemény az új revízióval, csak tényleges sidecar-változáskor.
+- Kategória átnevezése/törlése: minden érintett fotó külön `photo_metadata_updated`.
+- Kollekció átnevezése, mappába helyezése vagy törlése: minden érintett fotó külön `photo_collections_updated`.
+- Mappanév-változás vagy mappa törlése: minden, a mappában lévő kollekcióhoz rendelt fotó külön `photo_collections_updated`.
+- Fotó lomtárba helyezése/visszaállítása: külön életciklus-esemény, revízióemelés nélkül.
+- Végleges fotótörlés: `photo_permanently_deleted` esemény a fotórekord törlése előtt, a törléssel azonos D1 tranzakciós egységben.
+- R2-eredeti törlése: `photo_original_storage_updated`, revízióemelés nélkül.
 
-### 2.3 `sync_changes`
+A tömeges API-műveletek minden ténylegesen módosult fotóra írnak eseményt. Ugyanazon fotó egyetlen logikai bulk műveleten belül legfeljebb egyszer kapjon revízióemelést és metaadateseményt.
 
-A változásnapló adja a szinkronizáció alapját. Nem szabad kizárólag `updated_at` dátumokból következtetni.
+## 5. `sync_devices` — eszközregisztráció
 
-Javasolt mezők:
-
-| Mező | Típus | Jelentés |
+| Mező | Típus | Követelmény |
 |---|---|---|
-| `change_id` | INTEGER PRIMARY KEY AUTOINCREMENT | Globális, monoton változásazonosító |
-| `user_id` | TEXT NOT NULL | Tulajdonos |
-| `entity_type` | TEXT NOT NULL | `photo`, `collection`, `tag`, `collection_folder` |
-| `entity_id` | TEXT NOT NULL | Érintett rekord azonosítója |
-| `photo_id` | TEXT NULL | Ha fotóhoz köthető, az érintett fotó |
-| `change_type` | TEXT NOT NULL | Például `photo_updated`, `photo_trashed`, `photo_restored`, `collection_updated` |
-| `created_at` | TEXT NOT NULL | Esemény időpontja |
+| `id` | TEXT PRIMARY KEY | Véletlen, stabil eszközazonosító |
+| `user_id` | TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE | Tulajdonos |
+| `device_name` | TEXT NOT NULL | Felhasználó által megadott név |
+| `token_hash` | TEXT NOT NULL UNIQUE | Kizárólag hash, nyers token soha |
+| `created_at` | TEXT NOT NULL | Párosítás ideje |
+| `last_seen_at` | TEXT NULL | Utolsó hitelesített aktivitás |
+| `revoked_at` | TEXT NULL | Visszavonás időpontja |
+| `last_acknowledged_change_id` | INTEGER NOT NULL DEFAULT 0 | Utolsó teljesen feldolgozott kurzor |
 
-Indexek:
-- `(user_id, change_id)`;
-- `(user_id, photo_id, change_id)`.
+A v1-ben felhasználónként legfeljebb egy nem visszavont eszköz lehet; ezt részleges egyedi index biztosítsa a `user_id` mezőn, ahol `revoked_at IS NULL`.
 
-A változásnapló nem tartalmaz eredeti képfájlt és nem helyettesíti a D1 aktuális rekordjait. Eseményjelző: a Sync a változás alapján lekéri a teljes, aktuális sidecar-pillanatképet.
+A párosító kód rövid életű és egyszer használatos. Sikeres párosításkor a kliens hosszú, véletlen eszköztokent kap, amelyet Windows Credential Managerben kell tárolni. A szerver csak erős, szerveroldali titokkal pepperelt hash-t tároljon. A token nem kerülhet URL-be, logba vagy hibaválaszba. Visszavonás után a token azonnal érvénytelen.
 
-Minden olyan API-műveletnek, amely sidecar-t érintő adatot módosít, ugyanabban a D1 tranzakcióban kell bejegyzést írnia a változásnaplóba. Ha az adatváltozás sikeres, de a naplóbejegyzés hiányzik, a kliens nem fogja észrevenni a módosítást.
+A kurzor mező csak sikeresen feldolgozott teljes változásoldal után frissíthető. A szerver nem léptetheti előre automatikusan a kurzort pusztán attól, hogy az eseményeket visszaadta.
 
-### 2.4 `sync_receipts`
+## 6. `sync_receipts` — helyi eredeti visszaigazolása
 
-A visszaigazolások idempotenciáját és auditálhatóságát biztosítja.
-
-Javasolt mezők:
-- `id` TEXT PRIMARY KEY;
-- `user_id` TEXT NOT NULL;
-- `device_id` TEXT NOT NULL;
-- `photo_id` TEXT NOT NULL;
-- `sha256` TEXT NOT NULL;
-- `file_size` INTEGER NOT NULL;
-- `verified_at` TEXT NOT NULL;
-- `result` TEXT NOT NULL.
+| Mező | Típus | Követelmény |
+|---|---|---|
+| `id` | TEXT PRIMARY KEY | Véletlen visszaigazolás-azonosító |
+| `user_id` | TEXT NOT NULL REFERENCES users(id) | Tulajdonos |
+| `device_id` | TEXT NOT NULL REFERENCES sync_devices(id) | Aktív eszköz |
+| `photo_id` | TEXT NOT NULL | Nincs FK, hogy a visszaigazolás megőrizhető legyen |
+| `sha256` | TEXT NOT NULL | Ellenőrzött eredeti hash |
+| `file_size` | INTEGER NOT NULL | Ellenőrzött bájtméret |
+| `verified_at` | TEXT NOT NULL | Visszaigazolás ideje |
+| `result` | TEXT NOT NULL | `accepted` vagy `rejected` |
 
 Egyedi kulcs: `(device_id, photo_id, sha256)`.
 
-Ha a kliens ugyanazt a visszaigazolást újraküldi, a szerver ugyanazt a már rögzített eredményt adja vissza, és nem hajt végre új, eltérő műveletet. Más hash-sel érkező visszaigazolást el kell utasítani.
+A sikeres visszaigazolás idempotens. Azonos eszköz, fotó és hash ismételt beküldése ugyanazt az eredményt adja. Eltérő hash vagy fájlméret nem fogadható el. Visszautasított próbálkozást nem szabad sikeres visszaigazolásként kezelni.
 
-## 3. A változásnapló pontos szabályai
+A D1 visszaigazolás és a fotó `local_verified` állapota egyetlen D1 batch/tranzakciós egységben írandó. Az R2-törlés külön, idempotens lépés, mert D1 és R2 között nincs közös tranzakció.
 
-### Fotóhoz kötött események
+## 7. Eredeti fájl tárolási állapotgépe
 
-Új változásnapló-bejegyzés szükséges:
-- cím vagy leírás változásakor;
-- értékelés, zászló vagy színjelölés változásakor;
-- címke hozzáadásakor vagy eltávolításakor;
-- kollekcióhoz rendeléskor vagy onnan eltávolításkor;
-- crop-beállítás módosításakor, ha az exportált sidecar része;
-- lomtárba helyezéskor;
-- lomtárból visszaállításkor.
-
-A fotó `metadata_revision` mezője minden sidecar-t érintő változáskor eggyel nő. A törlési/életciklus-változás is naplózandó, de a fájl tárolási státusza ettől független.
-
-### Kollekció- és mappaváltozások
-
-Egy kollekció átnevezése vagy másik mappába helyezése több száz fotó sidecarját is érintheti. Két lehetséges stratégia van:
-- **A változásnaplóban minden érintett fotó külön eseményt kap.** Egyszerű kliensoldali feldolgozás, de sok írás.
-- **Kollekciószintű esemény keletkezik, a kliens lekéri az érintett fotók listáját és revízióját.** Kevesebb naplóbejegyzés, összetettebb API.
-
-Az első verzióban az első stratégia javasolt, mert a személyes archívum várható méreténél egyszerűbb és könnyebben ellenőrizhető. A kollekciómódosító API-nak lapozva kell megkeresnie az érintett fotókat, és a módosítás teljes feldolgozását megbízhatóan kell végrehajtania. Nagy elemszámnál ezt háttérfeladatként kell kezelni, nem egyetlen hosszú Worker-kérésben.
-
-### Változásnapló megőrzése és teljes újraszinkron
-
-A Sync kurzor egy `change_id`. A szerver a kurzor utáni változásokat lapozva adja vissza.
-
-Ha a kliens kurzora a megőrzési idő miatt már nem használható:
-- a szerver `resync_required` választ ad;
-- a kliens teljes metaadat-leltárt kér;
-- a helyi JPG-ket nem tölti le újra, ha a helyi állapotadatbázis és a hash egyezik;
-- az aktív és lomtárbeli státuszokat egyezteti;
-- csak a hiányzó vagy eltérő metaadat-sidecarokat frissíti.
-
-Az események törlése csak úgy történhet, hogy az aktív eszköz biztosan túlhaladt rajtuk, vagy a szerver teljes újraszinkronizálást kérhet. Az első verzióban a változásnapló korlátlan megőrzése is elfogadható lehet, mert a személyes használatú rendszer eseményszáma várhatóan kezelhető. Ezt mérés alapján később lehet optimalizálni.
-
-## 4. Állapotgépek
-
-### 4.1 Eredeti R2-fájl állapota
-
-| Állapot | Jelentés | Megengedett következő állapot |
+| Állapot | Jelentés | Következő lépés |
 |---|---|---|
-| `cloud_pending` | Eredeti az R2-ben, nincs ellenőrzött helyi példány | `local_verified` |
-| `local_verified` | A kliens az eredetit a végleges helyére mentette, hash egyezik | `delete_pending` |
-| `delete_pending` | A szerver R2-törlést kezdeményezett | `cloud_deleted` vagy marad `delete_pending` hiba esetén |
-| `cloud_deleted` | Az R2-eredeti törölve; a helyi példány az elsődleges | csak helyreállítási feltöltés külön művelettel |
+| `cloud_pending` | Eredeti JPG R2-ben, helyi példány nincs visszaigazolva | érvényes visszaigazolás után `local_verified` |
+| `local_verified` | Végleges helyre írt helyi fájl hash-e egyezik | R2-törlés indítható: `delete_pending` |
+| `delete_pending` | R2-törlés folyamatban vagy újrapróbálásra vár | siker esetén `cloud_deleted`, hiba esetén marad |
+| `cloud_deleted` | R2-eredeti törölve; helyi archívum az elsődleges | csak külön helyreállítási feltöltés módosíthatja |
 
-Nincs visszalépés automatikusan `cloud_deleted` állapotból `cloud_pending` állapotba. A helyi eredeti elvesztése esetén ez külön helyreállítási folyamat.
+A sikeres R2-törlés után:
+- `photos.object_key = NULL`;
+- `original_deleted_at` beáll;
+- `original_storage_status = 'cloud_deleted'`;
+- `photo_original_storage_updated` esemény íródik;
+- a thumbnail és preview objektum megmarad.
 
-### 4.2 Fotó életciklusa
+A `local_verified` és `delete_pending` állapotban a felhőbeli eredeti még létezhet. A felület ezt ne jelenítse egyszerűen végleges „Helyben” állapotként.
 
-A jelenlegi `deleted_at` mező továbbra is az életciklust jelöli:
-- `deleted_at IS NULL`: aktív;
-- `deleted_at IS NOT NULL`: PicPocket-lomtárban;
-- nincs rekord: véglegesen törölték a felhőből.
+## 8. Fotó-életciklus és tombstone
 
-A helyi archívum aktív és lomtárbeli fájljai ennek megfelelően külön mappában vannak. A végleges felhőbeli törlés nem törli a helyi lomtárat.
+A fotó életciklusa továbbra is a `photos.deleted_at` mező:
+- NULL: aktív;
+- nem NULL: PicPocket-lomtár;
+- nincs rekord: véglegesen törölt.
 
-### 4.3 Metaadat állapota
+A végleges törléshez szükséges sorrend:
+1. tartós `photo_permanently_deleted` esemény létrehozása;
+2. R2-objektumok törlése az alkalmazás meglévő hibakezelési szabályai szerint;
+3. D1-fotórekord törlése az eseménnyel azonos D1 tranzakciós egységben.
 
-A `metadata_revision` a sidecar tartalmának revíziója. A kliens minden fotónál elmenti az utoljára helyben alkalmazott revíziót. Ha a szerver nagyobb revíziót jelez, a JSON frissítendő. Ha egyenlő, nincs teendő.
+Mivel az R2-művelet nem tranzakciózható a D1-gyel, a megvalósításnak kezelnie kell azt az esetet, amikor az R2-törlés sikerült, de a D1-művelet nem. A törlés idempotens újrapróbálása szükséges; a tombstone ne duplikálódjon korlátlanul. Ehhez a végleges törlési művelet kapjon stabil műveletazonosítót vagy ellenőrizze, hogy a tombstone már létrejött-e.
 
-A revízió nem azonos a változásnapló `change_id` értékével:
-- `change_id`: a teljes fiók változási sorrendje;
-- `metadata_revision`: egyetlen fotó sidecarjának verziója.
+A lomtár ürítése fotónként ugyanilyen tartós törlési eseményt hoz létre. A felhőbeli végleges törlés nem ad utasítást a helyi Lomtár ürítésére.
 
-## 5. Az R2-eredeti törlésének tranzakciós folyamata
+## 9. Változásnapló és Sync API protokoll
 
-A D1 és R2 nem vesz részt közös adatbázis-tranzakcióban. Ezért a folyamat szándékosan több lépésből áll.
+### 9.1 Lekérés
 
-1. A Sync letölti az R2 eredetit ideiglenes fájlba.
-2. A kliens ellenőrzi a fájlméretet és SHA-256 értéket.
-3. A kliens atomikusan végleges helyre mozgatja a JPG-t és a JSON-t.
-4. A kliens elküldi a visszaigazolást: device ID, photo ID, hash, méret, metadata revision.
-5. A Worker ellenőrzi, hogy az eszköz aktív, a fotó tulajdonosa egyezik, a hash és a méret a D1-rekorddal egyezik.
-6. A Worker D1-ben rögzíti a visszaigazolást, és az eredeti státuszát `local_verified` értékre állítja. Ez idempotens.
-7. A Worker a státuszt `delete_pending` értékre állítja, majd törli az R2 eredeti objektumát.
-8. Sikeres R2-törlés után D1-ben `cloud_deleted` állapot és `original_deleted_at` időpont kerül rögzítésre, az `object_key` pedig NULL lesz.
-9. Ha a Worker a 7. lépés után, de a 8. előtt hibázik, a következő futás `delete_pending` állapotból újrapróbálja a törlést. Az R2 delete idempotens.
-10. A kliens a visszaigazolás válaszából megkapja a végső tárolási státuszt.
+A kliens a legutóbbi teljesen feldolgozott `change_id` után kér változásokat, rendezett és lapozott formában. A válasz legalább:
+- `changes[]`: `changeId`, `photoId`, `changeType`, `metadataRevision`;
+- `nextCursor`: az oldal utolsó visszaadott change ID-ja;
+- `hasMore`: van-e további oldal.
 
-**Kritikus szabály:** a szerver soha nem törölhet R2-eredetit olyan visszaigazolás alapján, amelynek hash-e vagy fájlmérete nem egyezik a D1-ben rögzített értékekkel. A kliens soha nem küldhet visszaigazolást a fájl végleges helyre írása előtt.
+Az események csak invalidációs jelzések. Metaadat-eseménynél a kliens lekéri az aktuális Sidecar v1 pillanatképet, és a helyi JSON-t atomikusan frissíti. Lomtár- és törlési eseménynél a megfelelő helyi életciklus-műveletet végzi.
 
-## 6. API-válaszok és idempotencia
+### 9.2 Kurzor-kezelés
 
-A változáslista egy lehetséges válasza:
+1. A kliens lekéri a következő oldalt.
+2. A teljes oldalt tartósan elmenti helyi feldolgozási sorba.
+3. Minden eseményt idempotensen feldolgoz.
+4. Csak az oldal összes eseményének sikeres feldolgozása után frissíti a helyi kurzort.
+5. A szerver a kliens által visszaigazolt kurzort rögzíti a `sync_devices.last_acknowledged_change_id` mezőben.
 
-```json
-{
-  "ok": true,
-  "changes": [
-    {
-      "changeId": 105,
-      "entityType": "photo",
-      "entityId": "photo-id",
-      "photoId": "photo-id",
-      "changeType": "photo_updated"
-    }
-  ],
-  "nextCursor": 105,
-  "hasMore": false
-}
-```
+Hiba vagy összeomlás esetén a kliens ugyanazt az oldalt újra feldolgozhatja. A helyi fájlműveleteknek és sidecar-frissítéseknek ezért idempotensnek kell lenniük.
 
-A Sync csak akkor mentheti el a `nextCursor` értéket, ha az adott oldal minden szükséges műveletét sikeresen feldolgozta. Ha az oldal részben sikerült, a kliens a régi kurzorról újra lekérheti; a műveleteknek ezért idempotensnek kell lenniük.
+### 9.3 Megőrzés és teljes újraszinkron
 
-A kliens a szervertől kapott változási oldalt először helyi feldolgozási sorba mentse. A helyi állapotadatbázisban külön legyen:
-- utoljára teljesen feldolgozott kurzor;
-- folyamatban lévő change ID-k;
-- fotónként helyi fájlútvonal, hash, metaadat-revízió és életciklus-státusz.
+A v1-ben a `sync_changes` sorokat nem töröljük automatikusan. Ez kiküszöböli a kurzorlejárat és az eseménytakarítás bonyolultságát. Későbbi optimalizáció csak akkor vezethető be, ha a szerver képes egyértelműen `resync_required` állapotot adni és teljes leltárt szolgáltatni.
 
-A kurzor csak akkor léphet előre, ha az adott oldal összes eseménye befejeződött.
+## 10. D1 tranzakciós követelmények
 
-## 7. Helyi állapotadatbázis
+A D1 és R2 között nincs elosztott tranzakció. Minden D1-en belüli logikai változtatásnál az adat, a fotórevízió és a változásnapló ugyanabban a D1 batch-ben/tranzakciós egységben szerepeljen.
 
-A Windows kliens lokális SQLite adatbázisa legalább ezeket tárolja:
+### 10.1 Egy fotó módosítása
 
-### `local_photos`
-- `photo_id` PRIMARY KEY;
-- `relative_original_path`;
-- `relative_sidecar_path`;
-- `sha256`;
-- `file_size`;
-- `metadata_revision`;
-- `local_status` (`active`, `trash`, `missing`, `conflict`);
-- `last_verified_at`.
+A fotó adatainak, címkéinek és revíziójának módosítása egyetlen logikai tranzakció. A rendszer a módosítás előtti és utáni Sidecar v1 releváns állapotot hasonlítja össze. Ha nincs eltérés, nincs revízióemelés és esemény.
 
-### `sync_state`
-- `id` (egy rekord);
-- `device_id`;
-- `last_applied_change_id`;
-- `last_successful_sync_at`;
-- `schema_version`.
+### 10.2 Tömeges módosítás
 
-### `pending_operations`
-- `operation_id`;
-- `photo_id`;
-- `operation_type`;
-- `state`;
-- `last_error`;
-- `created_at`;
-- `updated_at`.
+A tömeges műveletek fotónként csak egyszer növelik a revíziót. A módosítás, revízióemelés és eseménybeszúrás azonos batch-ben történik minden feldolgozási egységen belül. Ha a teljes kérés több batch-re bomlik, a válaszban pontosan jelezni kell a részleges feldolgozást; a Sync kurzor nem léphet át olyan eseményen, amelynek helyi feldolgozása nem történt meg.
 
-A helyi adatbázis újraépíthető legyen a fájlok és egy teljes szerveroldali leltár alapján, de normál esetben nem kell minden futáskor újraépíteni.
+### 10.3 Kategória-, kollekció- és mappanév változás
 
-## 8. Lomtár és visszatöltés pontos szabályai
+Ezek több fotó sidecarját érinthetik. Az érintett fotók azonosítása a módosítás előtt történjen. A parent rekord módosítása és az összes érintett fotó revíziója/eseménye egy atomi D1-műveleti egység legyen.
 
-### PicPocketből a helyi lomtárba
+Ha az érintett fotók száma meghaladja a biztonságosan egy Worker-kérésben kezelhető mennyiséget, a műveletet előbb külön feladat-/állapotgéppel kell megtervezni. Nem elfogadható olyan megoldás, amely átnevezi a kollekciót, de csak később és bizonytalanul frissíti a fotórevíziókat. A v1 első implementációja korlátozhatja az egy műveletben kezelhető érintett fotók számát, de ezt validálni és dokumentálni kell.
 
-- A `photo_trashed` esemény hatására a JPG és JSON együttesen átkerül a helyi Lomtár dátum szerinti almappájába.
-- A műveletet a helyi SQLite-ban naplózni kell, hogy összeomlás után folytatható legyen.
-- Ha csak az egyik fájl létezik, a program ne törölje a másikat; jelezzen részleges állapotot.
-- Ha a helyi fájl hiányzik, a helyi állapot `missing` legyen; az R2-ben már nem lévő eredetit a Sync nem tudja automatikusan pótolni.
-- A PicPocketben véglegesen ürített lomtár nem ad utólag helyi törlési utasítást.
+## 11. Kötelező indexek és korlátozások
 
-### Helyi lomtárból visszatöltés
+A migrációban létrehozandó:
+- `sync_changes(user_id, change_id)`;
+- `sync_changes(user_id, photo_id, change_id)`;
+- `sync_devices(token_hash UNIQUE)`;
+- részleges egyedi index egy aktív eszközre felhasználónként;
+- `sync_receipts(device_id, photo_id, sha256 UNIQUE)`;
+- szükséges idegen kulcsok a `users` és `sync_devices` kapcsolatokhoz.
 
-A visszatöltés külön, felhasználó által indított művelet. A Sync a JPG-t és a JSON-t együtt küldi fel.
+A változásnapló `photo_id` és a visszaigazolás `photo_id` mezője szándékosan nem hivatkozik idegen kulccsal a `photos` táblára, mert a fotó törlése után is meg kell őrizni a Sync-történetet.
 
-A szerver két esetet különböztet meg:
-1. A fotó rekordja még megvan a PicPocket-lomtárban: ugyanazt a rekordot állítja vissza, az eredeti R2-objektumot újra létrehozza, és a korábbi photo ID-t megtartja.
-2. A fotó rekordját a felhőben véglegesen törölték: újraimportálási eljárás szükséges. Az eredeti photo ID csak akkor használható újra, ha nincs ütközés és a hivatkozási szabályok ezt lehetővé teszik. Egyébként új ID jön létre, és a sidecarban szereplő régi ID `sourcePhotoId` mezőként megőrizhető.
+## 12. Elfogadási feltételek
 
-A feltöltés előtt a szerver ellenőrzi:
-- JPEG érvényesség;
-- méretkorlát;
-- SHA-256;
-- sidecar `schemaVersion`;
-- a sidecar photo ID-ja és az API-kérés konzisztenciája;
-- kollekció- és címkeazonosítók érvényessége.
+A modell akkor tekinthető implementálhatónak, ha tesztek igazolják:
 
-Ha a kollekció már nem létezik, a fotó a Beérkezett kollekcióba kerül, és a Sync megmutatja a felhasználónak, mely hozzárendelések nem állíthatók vissza.
+1. Minden Sidecar v1-et érintő módosítás pontosan egy revízióemelést és legalább egy fotóeseményt eredményez.
+2. Az azonos metaadat újramentése nem növeli a revíziót.
+3. Kategória-, kollekció- vagy mappanév módosítása minden érintett fotót frissít.
+4. A címke- és kollekciókapcsolatok forrása a tényleges `photo_tags` és `collection_photo_assignments` táblák.
+5. A `collection_photos` Beérkezett/rendszerbeli tagsága nem kerül a Sidecar v1 `collections` tömbjébe.
+6. A lomtárba helyezés és visszaállítás nem növeli a metaadat-revíziót, de külön eseményt generál.
+7. A végleges törlés után is lekérhető a tombstone.
+8. A változásnapló `photo_id` értéke nem vész el a fotórekord törlésekor.
+9. R2-eredeti csak helyes hash és méret visszaigazolása után törölhető.
+10. R2-törlési hiba esetén a fotó `delete_pending` állapotban marad, és biztonságosan újrapróbálható.
+11. A thumbnail és preview megmarad az eredeti R2-törlése után.
+12. A kurzor csak a teljes oldal helyi feldolgozása után lép előre.
+13. Visszavont eszköztoken többé nem lehet használni.
+14. A helyi archívum és a NAS-mentés állapota külön kezelendő.
 
-## 9. Konkrét biztonsági invariánsok
+## 13. Implementációs sorrend
 
-A megvalósításban automatikus teszteknek kell bizonyítaniuk:
+1. D1 migráció: `photos` Sync-mezők, nullable `object_key`, GPS mezők és indexek.
+2. D1 migráció: `sync_devices`, `sync_changes`, `sync_receipts` és indexek.
+3. Közös API helper a metaadat-módosítás, revízió és esemény tranzakciós kezelésére.
+4. Fotó PATCH, kategória és címke végpontok átállítása.
+5. Kollekció-, mappa- és tömeges végpontok fan-out revíziózása.
+6. Lomtár, visszaállítás és tombstone kezelés.
+7. Sidecar export API és változáslista API.
+8. Eszközpárosítás, tokenellenőrzés és visszavonás.
+9. Helyi SHA-256 visszaigazolás és R2-törlési állapotgép.
+10. Windows kliens, helyi SQLite és helyreállítási tesztek.
 
-1. R2-eredeti nem törölhető érvényes helyi hash-visszaigazolás nélkül.
-2. Hash- vagy méreteltérés esetén a fotó `cloud_pending` marad.
-3. Ismételt visszaigazolás nem okoz hibás státuszváltást.
-4. R2-törlési hiba esetén a rekord `delete_pending` marad, és újrapróbálható.
-5. A thumbnail és preview törlése nem része az eredeti archiválási folyamatnak.
-6. A fotó D1-rekordja az R2-eredeti törlése után is megmarad.
-7. A helyi fájl törlése nem hoz létre felhőbeli törlési eseményt.
-8. A felhőbeli lomtárba helyezés nem változtatja meg az eredeti tárolási státuszát.
-9. A helyi lomtár ürítése nem küld törlést a PicPocket API-nak.
-10. A változásnapló kurzora csak sikeresen feldolgozott oldalak után lép előre.
-11. A metaadat-revízió növekszik minden olyan módosításkor, amely a JSON-t megváltoztatja.
-12. Kollekció átnevezése után az érintett sidecarok a következő szinkronban frissülnek.
-
-## 10. Megvalósítási sorrend
-
-1. A meglévő adatbázis-migrációs stratégia ellenőrzése, különösen az `object_key` nullable-vé alakítása.
-2. Új mezők és táblák migrációs tervének elkészítése.
-3. A jelenlegi API-módosító útvonalak feltérképezése, hogy mindegyik naplózza a sidecar-változásokat.
-4. Sidecar-export lekérdezés kialakítása a jelenlegi táblákból.
-5. Eszközpárosítás és token-hitelesítés.
-6. Változáslista és teljes leltár API.
-7. Letöltési visszaigazolás és R2-törlési folyamat.
-8. Windows kliens és helyi SQLite.
-9. Lomtár és visszatöltés.
-10. Hibainjektálásos és helyreállítási tesztek.
-
----
-
-**Végrehajtási korlát:** ebben a specifikációban nincs futtatható migráció, nincs Worker-módosítás és nincs Windows-kliens kód. A fejlesztés csak a terv jóváhagyása után kezdődjön.
-
-
-## 11. Tárolási hely megjelenítése a PicPocket felületén
-
-Az eredeti JPG tárolási helye minden fotónál önálló, a felhasználó számára látható tulajdonság. Nem elegendő ezt kizárólag a Windows Sync alkalmazásban megjeleníteni.
-
-A jelzés jelenjen meg:
-- a galéria minden fotóján egy kisméretű, jól felismerhető státuszjelzésként;
-- a fotó részletes nézetében szövegesen, a pontosabb állapottal;
-- a galéria szűrői között külön „Online” és „Helyben” lehetőségként.
-
-Felületi állapotok:
-
-| D1 állapot | Felületi jelzés | Jelentés |
-|---|---|---|
-| `cloud_pending` | Online | Az eredeti JPG az R2-ben található. |
-| `local_verified` | Helyben | A helyi példány ellenőrzése sikeres; az R2-eredeti még megmaradhat. |
-| `delete_pending` | Helyi – felhő törlése folyamatban | A helyi példány ellenőrzött, az R2-törlés folyamatban van vagy újrapróbálásra vár. |
-| `cloud_deleted` | Helyben | Az R2-eredeti törölve; a helyi példány az elsődleges. |
-
-A „Helyben” jelzés kizárólag a Sync által ellenőrzött elsődleges PC-archívumot jelenti. Nem jelent NAS-mentést vagy második biztonsági példányt. A felület ezt a részletes nézetben tegye egyértelművé.
-
-A tárolási állapot nem keverhető össze a fotó életciklusával: egy fotó lehet online vagy helyben tárolt, és ettől függetlenül lehet aktív vagy a PicPocket lomtárában.
+**Végrehajtási korlát:** ez a dokumentum végleges adatmodell-szerződés a Sync v1 fejlesztéséhez. Nem tartalmaz futtatható SQL-migrációt, és elkészítése nem változtatja meg az alkalmazást, a D1 adatbázist vagy a deployolt Workert.
