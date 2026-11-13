@@ -269,6 +269,7 @@ app.post("/api/photos", async (c) => {
 
   const entry = formData.get("file") as unknown;
   const thumbnailEntry = formData.get("thumbnail") as unknown;
+  const previewEntry = formData.get("preview") as unknown;
   if (
     !entry ||
     typeof entry !== "object" ||
@@ -287,6 +288,11 @@ app.post("/api/photos", async (c) => {
     typeof thumbnailEntry.size === "number" && typeof thumbnailEntry.arrayBuffer === "function"
     ? thumbnailEntry as { size: number; arrayBuffer: () => Promise<ArrayBuffer> }
     : null;
+  const previewFile = previewEntry && typeof previewEntry === "object" &&
+    "size" in previewEntry && "arrayBuffer" in previewEntry &&
+    typeof previewEntry.size === "number" && typeof previewEntry.arrayBuffer === "function"
+    ? previewEntry as { size: number; arrayBuffer: () => Promise<ArrayBuffer> }
+    : null;
   if (file.size < 1 || file.size > 25 * 1024 * 1024) {
     return c.json({ ok: false, error: "A JPG mérete legfeljebb 25 MB lehet." }, 413);
   }
@@ -301,6 +307,13 @@ app.post("/api/photos", async (c) => {
     const candidate = new Uint8Array(await thumbnailFile.arrayBuffer());
     if (candidate.length >= 3 && candidate[0] === 0xff && candidate[1] === 0xd8 && candidate[2] === 0xff) {
       thumbnailBytes = candidate;
+    }
+  }
+  let previewBytes: Uint8Array | null = null;
+  if (previewFile && previewFile.size > 0 && previewFile.size <= 8 * 1024 * 1024) {
+    const candidate = new Uint8Array(await previewFile.arrayBuffer());
+    if (candidate.length >= 3 && candidate[0] === 0xff && candidate[1] === 0xd8 && candidate[2] === 0xff) {
+      previewBytes = candidate;
     }
   }
 
@@ -340,6 +353,13 @@ app.post("/api/photos", async (c) => {
         customMetadata: { photoId: id, variant: "thumbnail" }
       });
     }
+    const previewKey = previewBytes ? `preview/owner/${id}.jpg` : null;
+    if (previewBytes && previewKey) {
+      await c.env.BUCKET.put(previewKey, previewBytes, {
+        httpMetadata: { contentType: "image/jpeg", cacheControl: "private, max-age=86400" },
+        customMetadata: { photoId: id, variant: "preview" }
+      });
+    }
 
     try {
       await c.env.DB.batch([
@@ -354,6 +374,7 @@ app.post("/api/photos", async (c) => {
     } catch (error) {
       await c.env.BUCKET.delete(objectKey);
       if (thumbnailKey) await c.env.BUCKET.delete(thumbnailKey);
+      if (previewKey) await c.env.BUCKET.delete(previewKey);
       throw error;
     }
 
@@ -422,7 +443,7 @@ app.delete("/api/photos/:id/permanent", async (c) => {
     ).bind(c.req.param("id")).first<{ object_key: string; thumbnail_object_key: string | null }>();
     if (!photo) return c.json({ ok: false, error: "A fotó nem található a lomtárban." }, 404);
 
-    const keys = [photo.object_key, photo.thumbnail_object_key].filter((key): key is string => Boolean(key));
+    const keys = [photo.object_key, photo.thumbnail_object_key, `preview/owner/${c.req.param("id")}.jpg`].filter((key): key is string => Boolean(key));
     await Promise.all(keys.map((key) => c.env.BUCKET.delete(key)));
 
     const result = await c.env.DB.prepare(
@@ -456,6 +477,28 @@ app.get("/api/photos/:id/thumbnail", async (c) => {
     });
   } catch {
     return c.json({ ok: false, error: "Az előnézeti kép nem tölthető be." }, 503);
+  }
+});
+
+// Medium-sized image for the detail viewer; keep the original for explicit downloads.
+app.get("/api/photos/:id/preview", async (c) => {
+  try {
+    const photo = await c.env.DB.prepare(
+      "SELECT id FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(c.req.param("id")).first<{ id: string }>();
+    if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+    const object = await c.env.BUCKET.get(`preview/owner/${photo.id}.jpg`);
+    if (!object) return c.json({ ok: false, error: "A nagyított előnézet nem található." }, 404);
+    return new Response(object.body, {
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(object.size),
+        "Cache-Control": "private, max-age=86400",
+        "X-Content-Type-Options": "nosniff"
+      }
+    });
+  } catch {
+    return c.json({ ok: false, error: "A nagyított előnézet nem tölthető be." }, 503);
   }
 });
 
