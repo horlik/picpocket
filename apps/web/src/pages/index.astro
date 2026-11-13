@@ -83,17 +83,24 @@ const title = "PicPocket";
       :global(.photo-card-head) { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 7px 10px; color: #999; font-size: 11px; letter-spacing: .01em; background: #1b1b1b; border-bottom: 1px solid #242424; }
       :global(.photo-card-head span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       :global(.photo-card-head span:last-child) { flex: 0 0 auto; color: #ddd; font-weight: 650; }
-      .bulk-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 14px 0 0; padding: 10px 12px; border: 1px solid #383838; border-radius: 9px; background: #191919; }
+      .bulk-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 7px; border: 1px solid #303030; border-radius: 9px; background: #171717; }
       .bulk-toolbar[hidden] { display: none; }
-      .bulk-count { color: #ddd; font-size: 12px; margin-right: auto; }
-      .bulk-toolbar select { width: auto; min-width: 145px; max-width: 210px; padding: 8px 10px; font-size: 12px; }
-      .bulk-toolbar .button { padding: 8px 11px; font-size: 12px; }
+      .bulk-search-wrap { position: relative; flex: 1 1 210px; min-width: 150px; max-width: 310px; }
+      .bulk-search-wrap svg { position: absolute; left: 10px; top: 50%; width: 15px; height: 15px; transform: translateY(-50%); color: #777; pointer-events: none; }
+      .bulk-search { width: 100%; height: 34px; padding: 7px 10px 7px 32px; border: 1px solid #303030; border-radius: 7px; background: #111; color: #eee; font-size: 12px; }
+      .bulk-count { color: #aaa; font-size: 11px; white-space: nowrap; padding: 0 5px; }
+      .bulk-toolbar select { width: auto; min-width: 130px; max-width: 180px; height: 34px; padding: 6px 8px; font-size: 11px; border-radius: 7px; }
+      .bulk-icon-button { display: inline-grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; padding: 0; border: 1px solid #353535; border-radius: 7px; background: #202020; color: #aaa; }
+      .bulk-icon-button:hover { border-color: #666; color: #fff; background: #292929; }
+      .bulk-icon-button.danger { color: #d58a8a; }
+      .bulk-icon-button svg { width: 16px; height: 16px; }
+      .bulk-icon-button:disabled { opacity: .35; cursor: not-allowed; }
       :global(.photo-card.is-selected) { border-color: #aaa; box-shadow: 0 0 0 1px #aaa; }
       :global(.photo-select) { display: none; align-items: center; cursor: pointer; }
       :global(html.selection-modifier-active .photo-select) { display: inline-flex; }
       :global(.photo-select input) { width: 18px; height: 18px; margin: 0; accent-color: #ddd; cursor: pointer; }
       @media (hover: none) { :global(.photo-select) { display: inline-flex; } }
-      @media (max-width: 640px) { .bulk-toolbar { align-items: stretch; } .bulk-count { flex-basis: 100%; } .bulk-toolbar select { flex: 1 1 100%; max-width: none; } }
+      @media (max-width: 640px) { .bulk-toolbar { gap: 5px; padding: 6px; } .bulk-search-wrap { flex: 1 1 100%; max-width: none; } .bulk-count { flex: 1 1 auto; align-self: center; } .bulk-toolbar select { flex: 1 1 calc(50% - 5px); min-width: 0; max-width: none; } .bulk-icon-button { flex-basis: 32px; width: 32px; height: 32px; } }
       :global(.photo-image-stage) { height: 250px; flex: 0 0 250px; display: grid; place-items: center; padding: 10px; background: #141414; }
       :global(.photo-card img) { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; cursor: zoom-in; }
       :global(.photo-card .photo-card-foot) { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin-top: auto; padding: 4px 9px; background: #1b1b1b; border-top: 1px solid #242424; }
@@ -274,12 +281,8 @@ const title = "PicPocket";
       </header>
       <main class="content">
         <div class="content-top" id="gallery-section">
-          <div>
-            <div class="eyebrow">Gyűjtemény</div>
-            <h2>Fotók</h2>
-          </div>
+          <div><h2>Galéria</h2></div>
           <div class="toolbar">
-            <input class="search" id="search" type="search" placeholder="Keresés a fotók között…" aria-label="Keresés a fotók között" autocomplete="off" />
             <select class="sort-select sort-icon-select" id="gallery-sort" aria-label="Fotók rendezése" title="Fotók rendezése">
               <option value="taken_desc">Készítés dátuma · legújabb</option>
               <option value="taken_asc">Készítés dátuma · legrégebbi</option>
@@ -308,14 +311,18 @@ const title = "PicPocket";
           </div>
         </section>
         <div class="bulk-toolbar" id="bulk-toolbar" hidden>
-          <span class="bulk-count" id="bulk-count">0 fotó kijelölve</span>
-          <button class="button secondary" id="bulk-select-loaded" type="button">Összes találat kijelölése</button>
-          <select id="bulk-collection" aria-label="Kollekció kiválasztása"><option value="">Kollekcióba helyezés…</option></select>
-          <button class="button secondary" id="bulk-add-collection" type="button">Hozzáadás</button>
-          <select id="bulk-category" aria-label="Kategória kiválasztása"><option value="">Kategória módosítása…</option></select>
-          <button class="button secondary" id="bulk-set-category" type="button">Alkalmaz</button>
-          <button class="button danger" id="bulk-trash" type="button">Lomtárba</button>
-          <button class="button secondary" id="bulk-clear" type="button">Kijelölés törlése</button>
+          <label class="bulk-search-wrap" aria-label="Keresés a galériában">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+            <input class="bulk-search" id="search" type="search" placeholder="Keresés…" aria-label="Keresés a galériában" autocomplete="off" />
+          </label>
+          <span class="bulk-count" id="bulk-count">0 kijelölve</span>
+          <button class="bulk-icon-button" id="bulk-select-loaded" type="button" title="Összes találat kijelölése" aria-label="Összes találat kijelölése"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.5 2.5L16 9"/></svg></button>
+          <select id="bulk-collection" aria-label="Kollekció kiválasztása"><option value="">Kollekció…</option></select>
+          <button class="bulk-icon-button" id="bulk-add-collection" type="button" title="Hozzáadás a kollekcióhoz" aria-label="Hozzáadás a kollekcióhoz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 10v6m-3-3h6"/></svg></button>
+          <select id="bulk-category" aria-label="Kategória kiválasztása"><option value="">Kategória…</option></select>
+          <button class="bulk-icon-button" id="bulk-set-category" type="button" title="Kategória alkalmazása" aria-label="Kategória alkalmazása"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M13 5l7 7-7 7"/></svg></button>
+          <button class="bulk-icon-button danger" id="bulk-trash" type="button" title="Lomtárba helyezés" aria-label="Lomtárba helyezés"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/></svg></button>
+          <button class="bulk-icon-button" id="bulk-clear" type="button" title="Kijelölés törlése" aria-label="Kijelölés törlése"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
         <div class="photo-grid" id="photo-grid"></div>
         <div class="gallery-more-wrap" id="gallery-more-wrap" hidden><span class="muted" id="gallery-progress"></span><button class="button secondary" id="gallery-more" type="button">További fotók betöltése</button></div>
