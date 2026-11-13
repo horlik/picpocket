@@ -624,6 +624,7 @@ const title = "PicPocket";
       const detailCollections = document.querySelector("#detail-collections");
       const detailNewCollectionTitle = document.querySelector("#detail-new-collection-title");
       const detailNewCollectionAdd = document.querySelector("#detail-new-collection-add");
+      let archivePhotoCount = null;
       let libraryCollections = [];
       let libraryCategories = [];
       let libraryFolders = [];
@@ -697,7 +698,7 @@ const title = "PicPocket";
           galleryCollections.replaceChildren();
           const allCollections = document.createElement("button");
           allCollections.type = "button"; allCollections.className = "library-filter" + (!activeCollectionId ? " active" : "");
-          allCollections.dataset.collection = ""; allCollections.textContent = "Összes fotó";
+          allCollections.dataset.collection = ""; allCollections.textContent = "Összes fotó" + (archivePhotoCount === null ? "" : " · " + archivePhotoCount.toLocaleString("hu-HU"));
           galleryCollections.append(allCollections);
           for (const folder of [...(folderData.folders || [])].sort((a, b) => a.title.localeCompare(b.title, "hu-HU", { sensitivity: "accent" }))) {
             const details = document.createElement("details");
@@ -823,8 +824,9 @@ const title = "PicPocket";
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
           if (!searchTerm && !activeCollectionId && !activeCategoryId) {
+            archivePhotoCount = Number(data.total || 0);
             const allPhotosFilter = galleryCollections.querySelector(`[data-collection=""]`);
-            if (allPhotosFilter) allPhotosFilter.textContent = "Összes fotó · " + Number(data.total || 0).toLocaleString("hu-HU");
+            if (allPhotosFilter) allPhotosFilter.textContent = "Összes fotó · " + archivePhotoCount.toLocaleString("hu-HU");
           }
           galleryPhotos = append ? galleryPhotos.concat(data.photos) : data.photos;
           updateBulkToolbar();
