@@ -1185,7 +1185,8 @@ const title = "PicPocket";
         detailStatus.textContent = "Adatok betöltése…";
         detailPosition.textContent = (currentPhotoIndex + 1) + " / " + galleryPhotos.length;
         const contentUrl = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/content";
-        await setDetailImage(contentUrl);
+        const previewUrl = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/preview";
+        await setDetailImage(previewUrl);
         detailDownload.href = contentUrl + "?download=1";
         detailDownload.download = photo.filename || "picpocket-foto.jpg";
         detailImage.alt = photo.title || photo.filename || "Fotó";
@@ -1431,10 +1432,9 @@ const title = "PicPocket";
         finally { detailSave.disabled = false; }
       });
 
-      async function createThumbnail(file) {
+      async function createThumbnail(file, maxEdge = 480) {
         const bitmap = await createImageBitmap(file);
         try {
-          const maxEdge = 480;
           const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
           const canvas = document.createElement("canvas");
           canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -1463,8 +1463,10 @@ const title = "PicPocket";
           const body = new FormData();
           body.append("file", file, file.name);
           try {
-            const thumbnail = await createThumbnail(file);
+            const thumbnail = await createThumbnail(file, 480);
+            const preview = await createThumbnail(file, 1800);
             body.append("thumbnail", thumbnail, "thumbnail.jpg");
+            body.append("preview", preview, "preview.jpg");
             const response = await fetch("/backend/api/photos", {
               method: "POST",
               credentials: "same-origin",
