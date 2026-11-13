@@ -194,10 +194,7 @@ const title = "PicPocket";
        .detail-image-wrap { min-height: 0; min-width: 0; display: grid; place-items: center; overflow: hidden; padding: 4px; }
        .swipe-hint { display: none; }
       .detail-image { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; filter: drop-shadow(0 12px 28px rgba(0,0,0,.28)); }
-      .detail-image-outgoing { position: absolute; inset: 4px; z-index: 2; width: calc(100% - 8px); height: calc(100% - 8px); object-fit: contain; pointer-events: none; transition: transform 220ms ease-out, opacity 220ms ease-out; }
-      .detail-image-outgoing.leaving-next { opacity: 0; transform: translateX(-22px); }
-      .detail-image-outgoing.leaving-prev { opacity: 0; transform: translateX(22px); }
-      @media (prefers-reduced-motion: reduce) { .detail-image-outgoing { transition: none; } }
+
       .detail-sidebar { min-height: 0; padding: 26px 24px 34px; border-left: 1px solid #303030; overflow-y: auto; background: #151515; }
       .detail-sidebar h3 { margin: 0 0 22px; font-size: 19px; letter-spacing: -.025em; }
       .detail-edit-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #2b2b2b; }
@@ -1132,28 +1129,8 @@ const title = "PicPocket";
         await showCurrentPhoto();
       }
 
-      let detailImageChangeToken = 0;
-      async function setDetailImage(contentUrl, direction = "") {
-        const token = ++detailImageChangeToken;
-        if (!direction || !detailImage.src || !detailImage.complete || !detailImage.naturalWidth) {
-          detailImage.src = contentUrl;
-          return;
-        }
-        const preload = new Image();
-        preload.src = contentUrl;
-        try { await preload.decode(); } catch { /* A sikertelen előtöltésnél azonnali képváltás következik. */ }
-        if (token !== detailImageChangeToken) return;
-        const previous = detailImage.cloneNode();
-        previous.removeAttribute("id");
-        previous.className = "detail-image-outgoing";
-        previous.alt = "";
-        detailImageWrap.append(previous);
+      async function setDetailImage(contentUrl) {
         detailImage.src = contentUrl;
-        void previous.offsetWidth;
-        previous.classList.add(direction === "next" ? "leaving-next" : "leaving-prev");
-        const removePrevious = () => previous.remove();
-        previous.addEventListener("transitionend", removePrevious, { once: true });
-        window.setTimeout(removePrevious, 300);
       }
       async function showCurrentPhoto(direction = "") {
         const photo = galleryPhotos[currentPhotoIndex];
@@ -1161,7 +1138,7 @@ const title = "PicPocket";
         detailStatus.textContent = "Adatok betöltése…";
         detailPosition.textContent = (currentPhotoIndex + 1) + " / " + galleryPhotos.length;
         const contentUrl = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/content";
-        await setDetailImage(contentUrl, direction);
+        await setDetailImage(contentUrl);
         detailDownload.href = contentUrl + "?download=1";
         detailDownload.download = photo.filename || "picpocket-foto.jpg";
         detailImage.alt = photo.title || photo.filename || "Fotó";
