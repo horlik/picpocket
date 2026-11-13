@@ -315,3 +315,26 @@ A megvalósításban automatikus teszteknek kell bizonyítaniuk:
 ---
 
 **Végrehajtási korlát:** ebben a specifikációban nincs futtatható migráció, nincs Worker-módosítás és nincs Windows-kliens kód. A fejlesztés csak a terv jóváhagyása után kezdődjön.
+
+
+## 11. Tárolási hely megjelenítése a PicPocket felületén
+
+Az eredeti JPG tárolási helye minden fotónál önálló, a felhasználó számára látható tulajdonság. Nem elegendő ezt kizárólag a Windows Sync alkalmazásban megjeleníteni.
+
+A jelzés jelenjen meg:
+- a galéria minden fotóján egy kisméretű, jól felismerhető státuszjelzésként;
+- a fotó részletes nézetében szövegesen, a pontosabb állapottal;
+- a galéria szűrői között külön „Online” és „Helyben” lehetőségként.
+
+Felületi állapotok:
+
+| D1 állapot | Felületi jelzés | Jelentés |
+|---|---|---|
+| `cloud_pending` | Online | Az eredeti JPG az R2-ben található. |
+| `local_verified` | Helyben | A helyi példány ellenőrzése sikeres; az R2-eredeti még megmaradhat. |
+| `delete_pending` | Helyi – felhő törlése folyamatban | A helyi példány ellenőrzött, az R2-törlés folyamatban van vagy újrapróbálásra vár. |
+| `cloud_deleted` | Helyben | Az R2-eredeti törölve; a helyi példány az elsődleges. |
+
+A „Helyben” jelzés kizárólag a Sync által ellenőrzött elsődleges PC-archívumot jelenti. Nem jelent NAS-mentést vagy második biztonsági példányt. A felület ezt a részletes nézetben tegye egyértelművé.
+
+A tárolási állapot nem keverhető össze a fotó életciklusával: egy fotó lehet online vagy helyben tárolt, és ettől függetlenül lehet aktív vagy a PicPocket lomtárában.
