@@ -518,7 +518,7 @@ app.get("/api/gallery", async (c) => {
     const orderBy = sortOrders[requestedSort] ?? sortOrders.taken_desc;
     const requestedOffset = Number.parseInt(c.req.query("offset") ?? "0", 10);
     const offset = Number.isSafeInteger(requestedOffset) && requestedOffset > 0 ? Math.min(requestedOffset, 1000000) : 0;
-    const pageSize = 200;
+    const pageSize = 60;
     if (collectionId) {
       conditions.push("EXISTS (SELECT 1 FROM collection_photos cp_filter WHERE cp_filter.photo_id = p.id AND cp_filter.collection_id = ?)");
       bindings.push(collectionId);
