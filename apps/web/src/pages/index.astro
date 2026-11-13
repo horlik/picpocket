@@ -1092,6 +1092,9 @@ const title = "PicPocket";
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error(data.error || "Az értékelés mentése nem sikerült.");
           photo.rating = value;
+          const card = photoGrid.querySelector('[data-photo-id="' + CSS.escape(photo.id) + '"]');
+          const cardRating = card?.querySelector(".photo-card-rating");
+          if (cardRating) renderCardRating(cardRating, photo);
           detailStatus.textContent = "Értékelés mentve.";
         } catch (error) {
           detailStatus.textContent = error instanceof Error ? error.message : "Az értékelés mentése nem sikerült.";
