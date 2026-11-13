@@ -1176,8 +1176,12 @@ const title = "PicPocket";
         await showCurrentPhoto();
       }
 
-      async function setDetailImage(contentUrl) {
-        detailImage.src = contentUrl;
+      async function setDetailImage(previewUrl, originalUrl) {
+        detailImage.onerror = () => {
+          detailImage.onerror = null;
+          if (originalUrl) detailImage.src = originalUrl;
+        };
+        detailImage.src = previewUrl;
       }
       async function showCurrentPhoto(direction = "") {
         const photo = galleryPhotos[currentPhotoIndex];
@@ -1186,7 +1190,7 @@ const title = "PicPocket";
         detailPosition.textContent = (currentPhotoIndex + 1) + " / " + galleryPhotos.length;
         const contentUrl = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/content";
         const previewUrl = "/backend/api/photos/" + encodeURIComponent(photo.id) + "/preview";
-        await setDetailImage(previewUrl);
+        await setDetailImage(previewUrl, contentUrl);
         detailDownload.href = contentUrl + "?download=1";
         detailDownload.download = photo.filename || "picpocket-foto.jpg";
         detailImage.alt = photo.title || photo.filename || "Fotó";
