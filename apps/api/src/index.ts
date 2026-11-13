@@ -458,6 +458,31 @@ app.delete("/api/photos/:id/permanent", async (c) => {
   }
 });
 
+// Permanently empty the trash, including all stored image variants.
+app.delete("/api/trash", async (c) => {
+  try {
+    const result = await c.env.DB.prepare(
+      "SELECT id, object_key, thumbnail_object_key FROM photos WHERE user_id = 'owner' AND deleted_at IS NOT NULL"
+    ).all<{ id: string; object_key: string; thumbnail_object_key: string | null }>();
+    const photos = result.results ?? [];
+    if (photos.length === 0) return c.json({ ok: true, deleted: 0 });
+
+    const keys = photos.flatMap((photo) => [
+      photo.object_key,
+      photo.thumbnail_object_key,
+      `preview/owner/${photo.id}.jpg`
+    ].filter((key): key is string => Boolean(key)));
+    await Promise.all(keys.map((key) => c.env.BUCKET.delete(key)));
+
+    const deletion = await c.env.DB.prepare(
+      "DELETE FROM photos WHERE user_id = 'owner' AND deleted_at IS NOT NULL"
+    ).run();
+    return c.json({ ok: true, deleted: deletion.meta.changes ?? photos.length });
+  } catch {
+    return c.json({ ok: false, error: "A lomtár ürítése nem sikerült. Próbáld újra." }, 503);
+  }
+});
+
 // Private image delivery. The route is protected by the /api/* session middleware.
 app.get("/api/photos/:id/thumbnail", async (c) => {
   try {
