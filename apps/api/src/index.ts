@@ -258,6 +258,144 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
+// Sync change feed. Events are invalidations; the client fetches a complete sidecar snapshot per photo.
+app.get("/api/sync/changes", async (c) => {
+  const rawAfter = Number(c.req.query("after") ?? "0");
+  const rawLimit = Number(c.req.query("limit") ?? "200");
+  if (!Number.isSafeInteger(rawAfter) || rawAfter < 0 ||
+      !Number.isSafeInteger(rawLimit) || rawLimit < 1) {
+    return c.json({ ok: false, error: "Érvénytelen Sync kurzor vagy oldalméret." }, 400);
+  }
+  const limit = Math.min(rawLimit, 500);
+  try {
+    const result = await c.env.DB.prepare(
+      `SELECT change_id AS changeId, photo_id AS photoId, change_type AS changeType,
+              metadata_revision AS metadataRevision, created_at AS createdAt
+       FROM sync_changes
+       WHERE user_id = 'owner' AND change_id > ?
+       ORDER BY change_id ASC
+       LIMIT ?`
+    ).bind(rawAfter, limit + 1).all<{
+      changeId: number; photoId: string; changeType: string;
+      metadataRevision: number | null; createdAt: string;
+    }>();
+    const rows = result.results ?? [];
+    const hasMore = rows.length > limit;
+    const changes = rows.slice(0, limit);
+    return c.json({
+      ok: true,
+      changes,
+      nextCursor: changes.length ? changes[changes.length - 1].changeId : rawAfter,
+      hasMore
+    });
+  } catch {
+    return c.json({ ok: false, error: "A Sync változáslista jelenleg nem érhető el." }, 503);
+  }
+});
+
+// Export the canonical Sidecar v1 snapshot. The D1 tables remain the source of truth.
+app.get("/api/sync/photos/:id/sidecar", async (c) => {
+  const id = c.req.param("id");
+  try {
+    const photo = await c.env.DB.prepare(
+      `SELECT p.id, p.original_filename, p.mime_type, p.file_size, p.sha256,
+              p.width, p.height, p.taken_at, p.uploaded_at, p.title, p.description,
+              p.rating, p.flag_status, p.color_label, p.camera_make, p.camera_model,
+              p.lens_model, p.focal_length, p.aperture, p.shutter_speed, p.iso,
+              p.ai_description, p.ai_indexed_at, p.metadata_revision,
+              cat.id AS category_id, cat.name AS category_name
+       FROM photos p
+       LEFT JOIN categories cat ON cat.id = p.category_id
+       WHERE p.id = ? AND p.user_id = 'owner' AND p.deleted_at IS NULL`
+    ).bind(id).first<{
+      id: string; original_filename: string; mime_type: "image/jpeg"; file_size: number;
+      sha256: string; width: number | null; height: number | null; taken_at: string | null;
+      uploaded_at: string; title: string; description: string; rating: number;
+      flag_status: "none" | "picked" | "rejected";
+      color_label: "none" | "red" | "yellow" | "green" | "blue" | "purple";
+      camera_make: string | null; camera_model: string | null; lens_model: string | null;
+      focal_length: number | null; aperture: number | null; shutter_speed: number | null;
+      iso: number | null; ai_description: string | null; ai_indexed_at: string | null;
+      metadata_revision: number; category_id: string | null; category_name: string | null;
+    }>();
+    if (!photo) return c.json({ ok: false, error: "A fotó nem található az aktív archívumban." }, 404);
+
+    const [tags, collections] = await Promise.all([
+      c.env.DB.prepare(
+        `SELECT t.id, t.name, pt.source
+         FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id
+         WHERE pt.photo_id = ?
+         ORDER BY t.id ASC, pt.source ASC`
+      ).bind(id).all<{ id: string; name: string; source: "user" | "ai" }>(),
+      c.env.DB.prepare(
+        `SELECT col.id, col.title, col.folder_id AS folderId, f.title AS folderTitle
+         FROM collection_photo_assignments a
+         JOIN collections col ON col.id = a.collection_id
+         LEFT JOIN collection_folders f ON f.id = col.folder_id
+         WHERE a.photo_id = ? AND col.user_id = 'owner' AND col.is_system = 0
+         ORDER BY col.id ASC`
+      ).bind(id).all<{
+        id: string; title: string; folderId: string | null; folderTitle: string | null;
+      }>()
+    ]);
+
+    const sidecar = {
+      schemaVersion: 1,
+      photo: {
+        id: photo.id,
+        originalFilename: photo.original_filename,
+        mimeType: photo.mime_type,
+        fileSize: photo.file_size,
+        sha256: photo.sha256,
+        width: photo.width,
+        height: photo.height,
+        takenAt: photo.taken_at,
+        uploadedAt: photo.uploaded_at
+      },
+      metadata: {
+        title: photo.title,
+        description: photo.description,
+        rating: photo.rating,
+        category: photo.category_id
+          ? { id: photo.category_id, name: photo.category_name ?? "" }
+          : null,
+        flagStatus: photo.flag_status,
+        colorLabel: photo.color_label,
+        tags: (tags.results ?? []).map(tag => ({
+          id: tag.id, name: tag.name, source: tag.source
+        })),
+        collections: (collections.results ?? []).map(collection => ({
+          id: collection.id,
+          title: collection.title,
+          folder: collection.folderId
+            ? { id: collection.folderId, title: collection.folderTitle ?? "" }
+            : null
+        }))
+      },
+      exif: {
+        cameraMake: photo.camera_make,
+        cameraModel: photo.camera_model,
+        lensModel: photo.lens_model,
+        focalLength: photo.focal_length,
+        aperture: photo.aperture,
+        shutterSpeed: photo.shutter_speed,
+        iso: photo.iso
+      },
+      ai: {
+        description: photo.ai_description,
+        indexedAt: photo.ai_indexed_at
+      },
+      sync: {
+        metadataRevision: photo.metadata_revision,
+        exportedAt: new Date().toISOString()
+      }
+    };
+    return c.json({ ok: true, sidecar });
+  } catch {
+    return c.json({ ok: false, error: "A sidecar exportálása nem sikerült." }, 503);
+  }
+});
+
 // Upload an original JPEG to private R2 storage and register its metadata in D1.
 app.post("/api/photos", async (c) => {
   let formData: FormData;
