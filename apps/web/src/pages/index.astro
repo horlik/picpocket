@@ -408,7 +408,6 @@ const title = "PicPocket";
           </aside>
         </section>
 
-        <div class="notice">A galéria külön, kisebb előnézeti képeket használ. Az eredeti JPG változatlanul megmarad az archívumban.</div>
         <div id="gallery-status" class="muted" role="status" aria-live="polite"></div>
         <footer>PicPocket · Horlik Zoltán</footer>
       </main>
@@ -823,6 +822,10 @@ const title = "PicPocket";
           const response = await fetch("/backend/api/gallery" + query, { credentials: "same-origin" });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error("A galéria nem tölthető be.");
+          if (!searchTerm && !activeCollectionId && !activeCategoryId) {
+            const allPhotosFilter = galleryCollections.querySelector(`[data-collection=""]`);
+            if (allPhotosFilter) allPhotosFilter.textContent = "Összes fotó · " + Number(data.total || 0).toLocaleString("hu-HU");
+          }
           galleryPhotos = append ? galleryPhotos.concat(data.photos) : data.photos;
           updateBulkToolbar();
           if (!append) photoGrid.replaceChildren();
