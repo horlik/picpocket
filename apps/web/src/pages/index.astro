@@ -192,7 +192,8 @@ const title = "PicPocket";
       .detail-new-collection input { min-width: 0; padding: 9px 10px; font-size: 12px; }
       .detail-new-collection .button { min-width: 38px; padding: 7px 10px; }
        .detail-image-wrap { min-height: 0; min-width: 0; display: grid; place-items: center; overflow: hidden; padding: 4px; }
-       .detail-image { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; filter: drop-shadow(0 12px 28px rgba(0,0,0,.28)); }
+       .swipe-hint { display: none; }
+      .detail-image { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; filter: drop-shadow(0 12px 28px rgba(0,0,0,.28)); }
       .detail-sidebar { min-height: 0; padding: 26px 24px 34px; border-left: 1px solid #303030; overflow-y: auto; background: #151515; }
       .detail-sidebar h3 { margin: 0 0 22px; font-size: 19px; letter-spacing: -.025em; }
       .detail-edit-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid #2b2b2b; }
@@ -237,7 +238,12 @@ const title = "PicPocket";
       @media (max-width: 760px) {
         .photo-detail { display: block; height: 100vh; height: 100dvh; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
         .detail-stage { height: 100vh; height: 100dvh; min-height: 0; grid-template-rows: 38px minmax(0, 1fr) auto; gap: 5px; padding: 6px 8px; }
-        .detail-image-wrap { min-height: 0; overflow: hidden; padding: 2px 0; }
+        .detail-image-wrap { min-height: 0; overflow: hidden; padding: 2px 0; position: relative; }
+        .swipe-hint { position: absolute; left: 50%; top: 50%; z-index: 2; display: inline-flex; align-items: center; gap: 10px; padding: 9px 13px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; background: rgba(15,15,15,.76); color: rgba(255,255,255,.9); font-size: 12px; letter-spacing: .01em; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%,-50%); backdrop-filter: blur(6px); }
+        .swipe-hint-arrow { font-size: 17px; line-height: 1; color: #fff; }
+        .detail-image-wrap.show-swipe-hint .swipe-hint { animation: swipe-hint-motion 1.7s ease-in-out both; }
+        @keyframes swipe-hint-motion { 0% { opacity: 0; transform: translate(-50%,-50%) translateX(0); } 18% { opacity: .95; } 48% { transform: translate(-50%,-50%) translateX(-13px); } 72% { transform: translate(-50%,-50%) translateX(13px); } 100% { opacity: 0; transform: translate(-50%,-50%) translateX(0); } }
+        @media (prefers-reduced-motion: reduce) { .detail-image-wrap.show-swipe-hint .swipe-hint { animation: none; opacity: .9; } }
         .detail-image { width: 100%; height: 100%; max-width: 100%; max-height: 100%; }
         .detail-navigation { flex-wrap: wrap; gap: 5px; padding-top: 6px; }
         .detail-navigation #detail-prev, .detail-navigation #detail-next { min-width: 34px; width: 34px; height: 32px; padding: 0; }\n        .detail-icon-button { min-width: 32px; width: 32px; height: 32px; }
@@ -344,7 +350,7 @@ const title = "PicPocket";
         <section class="photo-detail" id="photo-detail" role="dialog" aria-modal="true" aria-label="Fotó részletei" hidden>
           <div class="detail-stage">
             <div class="detail-toolbar"><span class="muted" id="detail-position"></span><div class="detail-toolbar-actions"><a class="button secondary detail-icon-button" id="detail-download" href="#" download title="Eredeti fotó letöltése" aria-label="Eredeti fotó letöltése"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 19v2h16v-2"/></svg></a><button class="button secondary detail-icon-button" id="detail-close" type="button" title="Kilépés" aria-label="Kilépés"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
-            <div class="detail-image-wrap"><img class="detail-image" id="detail-image" alt="" /></div>
+            <div class="detail-image-wrap"><img class="detail-image" id="detail-image" alt="" /><div class="swipe-hint" aria-hidden="true"><span class="swipe-hint-arrow">‹</span><span>Húzd oldalra</span><span class="swipe-hint-arrow">›</span></div></div>
             <div class="detail-navigation">
               <button class="button secondary" id="detail-prev" type="button" title="Előző fotó" aria-label="Előző fotó"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
               <div class="detail-quick-controls" aria-label="Gyors jelölések">
@@ -1107,10 +1113,17 @@ const title = "PicPocket";
         target?.focus();
       });
 
+      let swipeHintShown = false;
       async function openPhoto(photoId) {
         currentPhotoIndex = galleryPhotos.findIndex(photo => photo.id === photoId);
         if (currentPhotoIndex < 0) return;
         photoDetail.hidden = false;
+        if (!swipeHintShown && window.matchMedia("(max-width: 760px)").matches) {
+          detailImageWrap.classList.remove("show-swipe-hint");
+          void detailImageWrap.offsetWidth;
+          detailImageWrap.classList.add("show-swipe-hint");
+          swipeHintShown = true;
+        }
         document.body.style.overflow = "hidden";
         await showCurrentPhoto();
       }
