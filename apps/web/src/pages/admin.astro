@@ -176,7 +176,17 @@ const title = "PicPocket – Adminisztráció";
                 <span class="count" id="sync-device-count">0 / 5 aktív</span>
               </div>
               <div class="category-actions" style="margin-bottom:12px">
+                <button class="button" id="sync-pairing-generate" type="button">Új eszköz párosítása</button>
                 <button class="button secondary" id="sync-device-refresh" type="button">Frissítés</button>
+              </div>
+              <div id="sync-pairing-result" class="notice" hidden>
+                <strong>Egyszer használható párosítókód</strong>
+                <p class="helper">A kód 10 percig érvényes. Add meg a Windows kliensben.</p>
+                <div class="category-actions">
+                  <input id="sync-pairing-code" type="text" readonly aria-label="Párosítókód" />
+                  <button class="button secondary" id="sync-pairing-copy" type="button">Másolás</button>
+                </div>
+                <div class="collection-meta" id="sync-pairing-expiry"></div>
               </div>
               <div class="category-list" id="sync-device-list"></div>
               <div class="category-status" id="sync-device-status" role="status" aria-live="polite"></div>
@@ -244,6 +254,11 @@ const title = "PicPocket – Adminisztráció";
       const syncDeviceCount = document.querySelector("#sync-device-count");
       const syncDeviceStatus = document.querySelector("#sync-device-status");
       const syncDeviceRefresh = document.querySelector("#sync-device-refresh");
+      const syncPairingGenerate = document.querySelector("#sync-pairing-generate");
+      const syncPairingResult = document.querySelector("#sync-pairing-result");
+      const syncPairingCode = document.querySelector("#sync-pairing-code");
+      const syncPairingCopy = document.querySelector("#sync-pairing-copy");
+      const syncPairingExpiry = document.querySelector("#sync-pairing-expiry");
 
       function setAuthenticated(value) {
         loginView.hidden = value;
@@ -321,6 +336,40 @@ const title = "PicPocket – Adminisztráció";
         }
       }
       syncDeviceRefresh.addEventListener("click", loadSyncDevices);
+      syncPairingGenerate.addEventListener("click", async () => {
+        syncPairingGenerate.disabled = true;
+        syncDeviceStatus.textContent = "Párosítókód létrehozása…";
+        syncPairingResult.hidden = true;
+        try {
+          const response = await fetch("/backend/api/sync-admin/pairing-code", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ deviceName: "PicPocket Windows" })
+          });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "A párosítókód létrehozása nem sikerült.");
+          syncPairingCode.value = data.code;
+          syncPairingExpiry.textContent = "Lejárat: " + new Date(data.expiresAt).toLocaleString("hu-HU");
+          syncPairingResult.hidden = false;
+          syncDeviceStatus.textContent = "A párosítókód elkészült.";
+        } catch (error) {
+          syncDeviceStatus.textContent = error instanceof Error ? error.message : "A párosítókód létrehozása nem sikerült.";
+        } finally {
+          syncPairingGenerate.disabled = false;
+        }
+      });
+      syncPairingCopy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(syncPairingCode.value);
+          syncPairingCopy.textContent = "Másolva";
+          window.setTimeout(() => { syncPairingCopy.textContent = "Másolás"; }, 1800);
+        } catch {
+          syncPairingCode.focus();
+          syncPairingCode.select();
+          syncDeviceStatus.textContent = "A kód kijelölve; másold a vágólapra.";
+        }
+      });
 
       async function loadTrash() {
         trashStatus.textContent = "Lomtár betöltése…";
