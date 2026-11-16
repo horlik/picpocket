@@ -739,9 +739,10 @@ app.delete("/api/trash", async (c) => {
 app.get("/api/photos/:id/thumbnail", async (c) => {
   try {
     const photo = await c.env.DB.prepare(
-      "SELECT COALESCE(thumbnail_object_key, object_key) AS object_key FROM photos WHERE id = ? AND user_id = 'owner'"
-    ).bind(c.req.param("id")).first<{ object_key: string }>();
+      "SELECT COALESCE(thumbnail_object_key, CASE WHEN original_storage_status = 'cloud_deleted' THEN NULL ELSE object_key END) AS object_key FROM photos WHERE id = ? AND user_id = 'owner'"
+    ).bind(c.req.param("id")).first<{ object_key: string | null }>();
     if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+    if (!photo.object_key) return c.json({ ok: false, error: "Az előnézeti kép nem található." }, 404);
     const object = await c.env.BUCKET.get(photo.object_key);
     if (!object) return c.json({ ok: false, error: "Az előnézeti kép nem található." }, 404);
     return new Response(object.body, {
@@ -783,9 +784,12 @@ app.get("/api/photos/:id/preview", async (c) => {
 app.get("/api/photos/:id/content", async (c) => {
   try {
     const photo = await c.env.DB.prepare(
-      "SELECT object_key, original_filename FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
-    ).bind(c.req.param("id")).first<{ object_key: string; original_filename: string }>();
+      "SELECT object_key, original_filename, original_storage_status FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL"
+    ).bind(c.req.param("id")).first<{ object_key: string; original_filename: string; original_storage_status: string }>();
     if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
+    if (photo.original_storage_status === "cloud_deleted") {
+      return c.json({ ok: false, code: "ORIGINAL_STORED_LOCALLY", error: "Az eredeti JPG már a helyi archívumban található, a felhőből töröltük." }, 410);
+    }
 
     const object = await c.env.BUCKET.get(photo.object_key);
     if (!object) return c.json({ ok: false, error: "A képfájl nem található a tárhelyen." }, 404);
@@ -913,12 +917,12 @@ app.get("/api/photos/:id", async (c) => {
   try {
     const photo = await c.env.DB.prepare(
       `SELECT id, object_key, original_filename AS filename, title, description, rating,
-              width, height, taken_at, uploaded_at, exif_json,
+              width, height, taken_at, uploaded_at, exif_json, original_storage_status,
               camera_make, camera_model, lens_model, focal_length, aperture, shutter_speed, iso,
               flag_status, color_label, category_id
        FROM photos WHERE id = ? AND user_id = 'owner' AND deleted_at IS NULL`
     ).bind(c.req.param("id")).first<{
-      id: string; object_key: string; exif_json: string | null;
+      id: string; object_key: string; exif_json: string | null; original_storage_status: string;
       camera_make: string | null; camera_model: string | null; lens_model: string | null;
       focal_length: number | null; aperture: number | null; shutter_speed: number | null; iso: number | null;
       [key: string]: unknown;
@@ -926,7 +930,7 @@ app.get("/api/photos/:id", async (c) => {
     if (!photo) return c.json({ ok: false, error: "A fotó nem található." }, 404);
 
     // Backfill EXIF for photos uploaded before EXIF extraction was introduced.
-    if (!photo.exif_json) {
+    if (!photo.exif_json && photo.original_storage_status !== "cloud_deleted") {
       const object = await c.env.BUCKET.get(photo.object_key);
       if (object) {
         const exif = await readExif(new Uint8Array(await object.arrayBuffer()));
