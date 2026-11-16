@@ -296,8 +296,8 @@ app.post("/api/sync-admin/pairing-code", async (c) => {
     const active = await c.env.DB.prepare(
       "SELECT COUNT(*) AS count FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL"
     ).first<{ count: number }>();
-    if ((active?.count ?? 0) >= 5) {
-      return c.json({ ok: false, error: "Elérted az 5 párosított eszközből álló korlátot. Előbb vonj vissza egy régi eszközt az adminfelületen." }, 409);
+    if ((active?.count ?? 0) >= 1) {
+      return c.json({ ok: false, error: "Már van aktív eszköz párosítva. Az új gép hozzáadása előtt vond vissza a régi eszköz párosítását." }, 409);
     }
     const code = "ppc_" + randomSecret(12);
     const codeHash = await sha256Hex(code);
@@ -314,8 +314,13 @@ app.post("/api/sync-admin/pairing-code", async (c) => {
 
 app.get("/api/sync-admin/devices", async (c) => {
   try {
+    const olderDevices = "(SELECT id FROM sync_devices WHERE user_id = 'owner' ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET 3)";
+    await c.env.DB.batch([
+      c.env.DB.prepare(`DELETE FROM sync_receipts WHERE device_id IN ${olderDevices}`),
+      c.env.DB.prepare(`DELETE FROM sync_devices WHERE id IN ${olderDevices}`)
+    ]);
     const result = await c.env.DB.prepare(
-      "SELECT id, device_name AS deviceName, created_at AS createdAt, last_seen_at AS lastSeenAt, revoked_at AS revokedAt, last_acknowledged_change_id AS lastAcknowledgedChangeId FROM sync_devices WHERE user_id = 'owner' ORDER BY created_at DESC"
+      "SELECT id, device_name AS deviceName, created_at AS createdAt, last_seen_at AS lastSeenAt, revoked_at AS revokedAt, last_acknowledged_change_id AS lastAcknowledgedChangeId FROM sync_devices WHERE user_id = 'owner' ORDER BY created_at DESC, id DESC LIMIT 3"
     ).all();
     return c.json({ ok: true, devices: result.results ?? [] });
   } catch {
@@ -357,10 +362,10 @@ app.post("/sync/pair", async (c) => {
     const usedAt = new Date().toISOString();
     const results = await c.env.DB.batch([
       c.env.DB.prepare(
-        "UPDATE sync_pairing_codes SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ? AND (SELECT COUNT(*) FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL) < 5"
+        "UPDATE sync_pairing_codes SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ? AND (SELECT COUNT(*) FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL) < 1"
       ).bind(usedAt, pairing.id, usedAt),
       c.env.DB.prepare(
-        "INSERT INTO sync_devices (id, user_id, device_name, token_hash) SELECT ?, 'owner', ?, ? WHERE EXISTS (SELECT 1 FROM sync_pairing_codes WHERE id = ? AND used_at = ?) AND (SELECT COUNT(*) FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL) < 5"
+        "INSERT INTO sync_devices (id, user_id, device_name, token_hash) SELECT ?, 'owner', ?, ? WHERE EXISTS (SELECT 1 FROM sync_pairing_codes WHERE id = ? AND used_at = ?) AND (SELECT COUNT(*) FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL) < 1"
       ).bind(deviceId, deviceName, tokenHash, pairing.id, usedAt)
     ]);
     if ((results[0].meta.changes ?? 0) !== 1 || (results[1].meta.changes ?? 0) !== 1) {
