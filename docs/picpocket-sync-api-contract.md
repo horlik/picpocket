@@ -346,3 +346,33 @@ A kategória- és fotómetaadat-módosítások több külön SQL-műveletet hasz
 10. Lomtar, visszatöltés és helyreállítási tesztek.
 
 **Végrehajtási korlát:** ez a dokumentum kizárólag a jelenlegi kód feltérképezése és a fejlesztési hiányok rögzítése. Alkalmazáskód, D1-séma és deploy nem változott.
+
+## 12. Eszközpárosítás és eszközhitelesítés – megvalósítva
+
+**Megvalósítási állapot:** API-kód commit: `4c4b23118f4896732c43917f9d0c7a58127ee28d`; D1-migráció: `0010_sync_pairing_codes.sql`.
+
+### Végpontok
+
+| Metódus és útvonal | Hitelesítés | Funkció |
+|---|---|---|
+| `POST /api/sync-admin/pairing-code` | Böngészős session | 10 percig érvényes, egyszer használatos párosítókód létrehozása |
+| `POST /sync/pair` | Párosítókód | Eszköz regisztrálása és egyszer megjelenő eszköztoken kiadása |
+| `GET /api/sync-admin/devices` | Böngészős session | Regisztrált eszközök listája |
+| `POST /api/sync-admin/devices/:id/revoke` | Böngészős session | Eszköztoken azonnali visszavonása |
+| `GET /api/sync/changes` | Bearer eszköztoken | Változáslista |
+| `GET /api/sync/photos/:id/sidecar` | Bearer eszköztoken | Sidecar pillanatkép |
+
+### Token- és kódkezelés
+
+- A párosítókód 96 bitnyi véletlen adatot tartalmaz, 10 percig használható fel, és csak egyszer váltható be.
+- A D1 a párosítókód SHA-256 hash-ét tárolja.
+- A kiadott eszköztoken 256 bitnyi véletlen adatot tartalmaz; a nyers token csak a párosítás válaszában jelenik meg.
+- A D1 kizárólag az eszköztoken SHA-256 hash-ét tárolja.
+- A Sync-végpontok a `Authorization: Bearer ppd_…` fejlécet várják. Böngészős cookie nem jogosít hozzáférésre.
+- A normál `/api/*` végpontok továbbra is a böngészős sessiont használják.
+- A felhasználónkénti egy aktív eszköz korlátozását a `sync_devices` részleges egyedi indexe érvényesíti.
+- Az eszköz visszavonása után a korábbi token a következő kérésnél már nem fogadható el.
+- A párosítási kód generálása és az eszközlista/visszavonás jelenleg API-végpont; külön webes adminfelület még nincs hozzá.
+
+**Korlát:** a Windows kliens még nem készült el, és a tokent még nem tárolja a Windows Credential Manager. A változáslista és sidecar API most már eszköztokenes, de az eredeti fájl letöltése, helyi SHA-256 visszaigazolása és R2-törlési folyamat külön fejlesztési lépés.
+
