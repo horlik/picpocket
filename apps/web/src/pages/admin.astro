@@ -172,8 +172,8 @@ const title = "PicPocket – Adminisztráció";
           <aside class="admin-side">
             <section class="panel" id="sync-devices" aria-labelledby="sync-devices-title">
               <div class="panel-head">
-                <div><div class="eyebrow">Helyi archívum</div><h3 id="sync-devices-title">Szinkronizáló eszközök</h3><p class="panel-description">Legfeljebb 5 aktív Windows-eszköz kapcsolódhat a PicPocket-fiókhoz. Visszavonás után az eszköz tokenje azonnal érvénytelenné válik.</p></div>
-                <span class="count" id="sync-device-count">0 / 5 aktív</span>
+                <div><div class="eyebrow">Helyi archívum</div><h3 id="sync-devices-title">Szinkronizáló eszközök</h3><p class="panel-description">Egyszerre egy Windows-eszköz lehet aktív. Új gépre költözéskor vond vissza a régi párosítást. A legutóbbi 3 párosítás látható.</p></div>
+                <span class="count" id="sync-device-count">0 / 1 aktív</span>
               </div>
               <div class="category-actions" style="margin-bottom:12px">
                 <button class="button" id="sync-pairing-generate" type="button">Új eszköz párosítása</button>
@@ -276,7 +276,7 @@ const title = "PicPocket – Adminisztráció";
           if (!response.ok || data.ok !== true) throw new Error(data.error || "Az eszközlista nem tölthető be.");
           const devices = data.devices || [];
           const activeCount = devices.filter(device => !device.revokedAt).length;
-          syncDeviceCount.textContent = activeCount + " / 5 aktív";
+          syncDeviceCount.textContent = activeCount + " / 1 aktív";
           syncDeviceList.replaceChildren();
           if (!devices.length) {
             const empty = document.createElement("p");
