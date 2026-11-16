@@ -294,10 +294,10 @@ app.post("/api/sync-admin/pairing-code", async (c) => {
   }
   try {
     const active = await c.env.DB.prepare(
-      "SELECT id FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL"
-    ).first();
-    if (active) {
-      return c.json({ ok: false, error: "Már van aktív Sync-eszköz. Előbb vond vissza, ha másik gépet szeretnél párosítani." }, 409);
+      "SELECT COUNT(*) AS count FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL"
+    ).first<{ count: number }>();
+    if ((active?.count ?? 0) >= 5) {
+      return c.json({ ok: false, error: "Elérted az 5 párosított eszközből álló korlátot. Előbb vonj vissza egy régi eszközt az adminfelületen." }, 409);
     }
     const code = "ppc_" + randomSecret(12);
     const codeHash = await sha256Hex(code);
@@ -357,10 +357,10 @@ app.post("/sync/pair", async (c) => {
     const usedAt = new Date().toISOString();
     const results = await c.env.DB.batch([
       c.env.DB.prepare(
-        "UPDATE sync_pairing_codes SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?"
+        "UPDATE sync_pairing_codes SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ? AND (SELECT COUNT(*) FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL) < 5"
       ).bind(usedAt, pairing.id, usedAt),
       c.env.DB.prepare(
-        "INSERT INTO sync_devices (id, user_id, device_name, token_hash) SELECT ?, 'owner', ?, ? WHERE EXISTS (SELECT 1 FROM sync_pairing_codes WHERE id = ? AND used_at = ?)"
+        "INSERT INTO sync_devices (id, user_id, device_name, token_hash) SELECT ?, 'owner', ?, ? WHERE EXISTS (SELECT 1 FROM sync_pairing_codes WHERE id = ? AND used_at = ?) AND (SELECT COUNT(*) FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL) < 5"
       ).bind(deviceId, deviceName, tokenHash, pairing.id, usedAt)
     ]);
     if ((results[0].meta.changes ?? 0) !== 1 || (results[1].meta.changes ?? 0) !== 1) {
