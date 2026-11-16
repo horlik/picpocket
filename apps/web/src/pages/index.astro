@@ -372,7 +372,8 @@ const title = "PicPocket";
         </div>
         <section class="photo-detail" id="photo-detail" role="dialog" aria-modal="true" aria-label="Fotó részletei" hidden>
           <div class="detail-stage">
-            <div class="detail-toolbar"><span class="muted" id="detail-position"></span><div class="detail-toolbar-actions"><a class="button secondary detail-icon-button" id="detail-download" href="#" download title="Eredeti fotó letöltése" aria-label="Eredeti fotó letöltése"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 19v2h16v-2"/></svg></a><button class="button secondary detail-icon-button" id="detail-close" type="button" title="Kilépés" aria-label="Kilépés"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
+            <div class="detail-toolbar"><span class="muted" id="detail-position"></span><div class="detail-toolbar-actions"><a class="button secondary detail-icon-button" id="detail-download" href="#" download title="Eredeti fotó letöltése" aria-label="Eredeti fotó letöltése"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 19v2h16v-2"/></svg></a>
+<span id="detail-local-archive" class="muted" hidden>Az eredeti fotó már a helyi archívumban található.</span><button class="button secondary detail-icon-button" id="detail-close" type="button" title="Kilépés" aria-label="Kilépés"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
             <div class="detail-image-wrap"><img class="detail-image" id="detail-image" alt="" /><div class="swipe-hint" aria-hidden="true"><span class="swipe-hint-arrow">‹</span><span>Húzd oldalra</span><span class="swipe-hint-arrow">›</span></div></div>
             <div class="detail-navigation">
               <button class="button secondary" id="detail-prev" type="button" title="Előző fotó" aria-label="Előző fotó"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
@@ -644,6 +645,7 @@ const title = "PicPocket";
       const detailPosition = document.querySelector("#detail-position");
       const detailClose = document.querySelector("#detail-close");
       const detailDownload = document.querySelector("#detail-download");
+      const detailLocalArchive = document.querySelector("#detail-local-archive");
       const detailPrev = document.querySelector("#detail-prev");
       const detailNext = document.querySelector("#detail-next");
       const detailForm = document.querySelector("#detail-form");
@@ -1200,6 +1202,9 @@ const title = "PicPocket";
           const response = await fetch("/backend/api/photos/" + encodeURIComponent(photo.id), { credentials: "same-origin" });
           const data = await response.json();
           if (!response.ok || data.ok !== true) throw new Error(data.error || "A fotó adatai nem tölthetők be.");
+          const originalStoredLocally = data.photo.original_storage_status === "cloud_deleted";
+          detailDownload.hidden = originalStoredLocally;
+          detailLocalArchive.hidden = !originalStoredLocally;
           setDetailEditing(false);
           detailTitle.value = data.photo.title || "";
           detailDescription.value = data.photo.description || "";
