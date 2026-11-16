@@ -141,6 +141,7 @@ const title = "PicPocket – Adminisztráció";
         </div>
         <nav class="admin-nav" aria-label="Adminisztrációs területek">
           <a href="#collections">Kollekciók és mappák</a>
+          <a href="#sync-devices">Szinkronizáló eszközök</a>
           <a href="#categories">Kategóriák</a>
           <a href="#trash">Lomtár</a>
         </nav>
@@ -169,6 +170,17 @@ const title = "PicPocket – Adminisztráció";
             </section>
           </div>
           <aside class="admin-side">
+            <section class="panel" id="sync-devices" aria-labelledby="sync-devices-title">
+              <div class="panel-head">
+                <div><div class="eyebrow">Helyi archívum</div><h3 id="sync-devices-title">Szinkronizáló eszközök</h3><p class="panel-description">Legfeljebb 5 aktív Windows-eszköz kapcsolódhat a PicPocket-fiókhoz. Visszavonás után az eszköz tokenje azonnal érvénytelenné válik.</p></div>
+                <span class="count" id="sync-device-count">0 / 5 aktív</span>
+              </div>
+              <div class="category-actions" style="margin-bottom:12px">
+                <button class="button secondary" id="sync-device-refresh" type="button">Frissítés</button>
+              </div>
+              <div class="category-list" id="sync-device-list"></div>
+              <div class="category-status" id="sync-device-status" role="status" aria-live="polite"></div>
+            </section>
             <section class="panel" id="categories" aria-labelledby="category-title">
               <div class="panel-head">
                 <div><div class="eyebrow">Témák és jelölések</div><h3 id="category-title">Kategóriák</h3><p class="panel-description">A kategóriák a fotók témájának vagy típusának megadására szolgálnak.</p></div>
@@ -228,13 +240,87 @@ const title = "PicPocket – Adminisztráció";
       const collectionList = document.querySelector("#collection-list");
       const collectionStatus = document.querySelector("#collection-status");
       const collectionCount = document.querySelector("#collection-count");
+      const syncDeviceList = document.querySelector("#sync-device-list");
+      const syncDeviceCount = document.querySelector("#sync-device-count");
+      const syncDeviceStatus = document.querySelector("#sync-device-status");
+      const syncDeviceRefresh = document.querySelector("#sync-device-refresh");
 
       function setAuthenticated(value) {
         loginView.hidden = value;
         appView.hidden = !value;
         message.textContent = "";
-        if (value) { loadTrash(); loadCategories(); loadCollections(); }
+        if (value) { loadTrash(); loadCategories(); loadCollections(); loadSyncDevices(); }
       }
+
+      async function loadSyncDevices() {
+        syncDeviceStatus.textContent = "Eszközök betöltése…";
+        syncDeviceRefresh.disabled = true;
+        try {
+          const response = await fetch("/backend/api/sync-admin/devices", { credentials: "same-origin" });
+          const data = await response.json();
+          if (!response.ok || data.ok !== true) throw new Error(data.error || "Az eszközlista nem tölthető be.");
+          const devices = data.devices || [];
+          const activeCount = devices.filter(device => !device.revokedAt).length;
+          syncDeviceCount.textContent = activeCount + " / 5 aktív";
+          syncDeviceList.replaceChildren();
+          if (!devices.length) {
+            const empty = document.createElement("p");
+            empty.className = "empty-note";
+            empty.textContent = "Még nincs párosított eszköz.";
+            syncDeviceList.append(empty);
+          }
+          for (const device of devices) {
+            const item = document.createElement("div");
+            item.className = "collection-item";
+            const info = document.createElement("div");
+            const name = document.createElement("strong");
+            name.textContent = device.deviceName || "Névtelen eszköz";
+            const meta = document.createElement("span");
+            meta.className = "collection-meta";
+            const paired = device.createdAt ? new Date(device.createdAt).toLocaleString("hu-HU") : "Ismeretlen dátum";
+            const seen = device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString("hu-HU") : "Még nem csatlakozott";
+            meta.textContent = "Párosítva: " + paired + " · Utolsó kapcsolat: " + seen;
+            const state = document.createElement("span");
+            state.className = "collection-meta";
+            state.textContent = device.revokedAt ? "Visszavonva: " + new Date(device.revokedAt).toLocaleString("hu-HU") : "Aktív";
+            info.append(name, meta, state);
+            item.append(info);
+            if (!device.revokedAt) {
+              const actions = document.createElement("div");
+              actions.className = "category-actions";
+              const revoke = document.createElement("button");
+              revoke.className = "button secondary";
+              revoke.type = "button";
+              revoke.textContent = "Párosítás visszavonása";
+              revoke.addEventListener("click", async () => {
+                if (!window.confirm("Visszavonod a(z) „" + (device.deviceName || "Névtelen eszköz") + "” párosítását? Az eszköz ezután nem tud csatlakozni.")) return;
+                revoke.disabled = true;
+                syncDeviceStatus.textContent = "Párosítás visszavonása…";
+                try {
+                  const revokeResponse = await fetch("/backend/api/sync-admin/devices/" + encodeURIComponent(device.id) + "/revoke", {
+                    method: "POST", credentials: "same-origin"
+                  });
+                  const result = await revokeResponse.json();
+                  if (!revokeResponse.ok || result.ok !== true) throw new Error(result.error || "A párosítás visszavonása nem sikerült.");
+                  await loadSyncDevices();
+                } catch (error) {
+                  syncDeviceStatus.textContent = error instanceof Error ? error.message : "A párosítás visszavonása nem sikerült.";
+                  revoke.disabled = false;
+                }
+              });
+              actions.append(revoke);
+              item.append(actions);
+            }
+            syncDeviceList.append(item);
+          }
+          syncDeviceStatus.textContent = "";
+        } catch (error) {
+          syncDeviceStatus.textContent = error instanceof Error ? error.message : "Az eszközlista nem érhető el.";
+        } finally {
+          syncDeviceRefresh.disabled = false;
+        }
+      }
+      syncDeviceRefresh.addEventListener("click", loadSyncDevices);
 
       async function loadTrash() {
         trashStatus.textContent = "Lomtár betöltése…";
