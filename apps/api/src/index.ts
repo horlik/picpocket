@@ -249,13 +249,127 @@ app.get("/auth/me", async (c) => {
   return c.json({ authenticated });
 });
 
+async function sha256Hex(value: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function randomSecret(byteLength: number): string {
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
+}
+
 app.use("/api/*", async (c, next) => {
+  const path = new URL(c.req.url).pathname;
+  if (path.startsWith("/api/sync/")) {
+    const authorization = c.req.header("Authorization") ?? "";
+    const match = authorization.match(/^Bearer (ppd_[A-Za-z0-9_-]{40,})$/);
+    if (!match) return c.json({ ok: false, error: "Érvénytelen vagy hiányzó eszköztoken." }, 401);
+    const tokenHash = await sha256Hex(match[1]);
+    const device = await c.env.DB.prepare(
+      "SELECT id FROM sync_devices WHERE token_hash = ? AND user_id = 'owner' AND revoked_at IS NULL"
+    ).bind(tokenHash).first<{ id: string }>();
+    if (!device) return c.json({ ok: false, error: "Az eszköz hozzáférése érvénytelen vagy visszavont." }, 401);
+    await c.env.DB.prepare(
+      "UPDATE sync_devices SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?"
+    ).bind(device.id).run();
+    await next();
+    return;
+  }
   if (!c.env.SESSION_SECRET) return c.json({ ok: false, error: "Authentication is not configured" }, 503);
   const token = getCookie(c.req.header("Cookie"), SESSION_COOKIE);
   if (!token || !(await verifySession(token, c.env.SESSION_SECRET))) {
     return c.json({ ok: false, error: "Unauthorized" }, 401);
   }
   await next();
+});
+
+
+// Create a short-lived one-time pairing code from the authenticated web session.
+app.post("/api/sync-admin/pairing-code", async (c) => {
+  let body: { deviceName?: unknown } = {};
+  try { body = await c.req.json(); } catch { /* optional body */ }
+  const deviceName = typeof body.deviceName === "string" ? body.deviceName.trim() : "PicPocket Windows";
+  if (!deviceName || deviceName.length > 80) {
+    return c.json({ ok: false, error: "Az eszköz neve 1–80 karakter lehet." }, 400);
+  }
+  try {
+    const active = await c.env.DB.prepare(
+      "SELECT id FROM sync_devices WHERE user_id = 'owner' AND revoked_at IS NULL"
+    ).first();
+    if (active) {
+      return c.json({ ok: false, error: "Már van aktív Sync-eszköz. Előbb vond vissza, ha másik gépet szeretnél párosítani." }, 409);
+    }
+    const code = "ppc_" + randomSecret(12);
+    const codeHash = await sha256Hex(code);
+    const id = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    await c.env.DB.prepare(
+      "INSERT INTO sync_pairing_codes (id, user_id, code_hash, expires_at) VALUES (?, 'owner', ?, ?)"
+    ).bind(id, codeHash, expiresAt).run();
+    return c.json({ ok: true, code, expiresAt, deviceName });
+  } catch {
+    return c.json({ ok: false, error: "A párosítókód létrehozása nem sikerült." }, 503);
+  }
+});
+
+app.get("/api/sync-admin/devices", async (c) => {
+  try {
+    const result = await c.env.DB.prepare(
+      "SELECT id, device_name AS deviceName, created_at AS createdAt, last_seen_at AS lastSeenAt, revoked_at AS revokedAt, last_acknowledged_change_id AS lastAcknowledgedChangeId FROM sync_devices WHERE user_id = 'owner' ORDER BY created_at DESC"
+    ).all();
+    return c.json({ ok: true, devices: result.results ?? [] });
+  } catch {
+    return c.json({ ok: false, error: "Az eszközlista nem érhető el." }, 503);
+  }
+});
+
+app.post("/api/sync-admin/devices/:id/revoke", async (c) => {
+  try {
+    const result = await c.env.DB.prepare(
+      "UPDATE sync_devices SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) WHERE id = ? AND user_id = 'owner'"
+    ).bind(c.req.param("id")).run();
+    if (!result.meta.changes) return c.json({ ok: false, error: "Az eszköz nem található." }, 404);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ ok: false, error: "Az eszköz visszavonása nem sikerült." }, 503);
+  }
+});
+
+// Redeem a pairing code. The raw device token is returned exactly once; only its hash is stored.
+app.post("/sync/pair", async (c) => {
+  let body: { code?: unknown; deviceName?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: "Érvénytelen kérés." }, 400); }
+  const code = typeof body.code === "string" ? body.code.trim() : "";
+  const deviceName = typeof body.deviceName === "string" ? body.deviceName.trim() : "";
+  if (!/^ppc_[A-Za-z0-9_-]{16}$/.test(code) || !deviceName || deviceName.length > 80) {
+    return c.json({ ok: false, error: "Érvénytelen párosítókód vagy eszköznév." }, 400);
+  }
+  try {
+    const codeHash = await sha256Hex(code);
+    const pairing = await c.env.DB.prepare(
+      "SELECT id FROM sync_pairing_codes WHERE code_hash = ? AND user_id = 'owner' AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+    ).bind(codeHash).first<{ id: string }>();
+    if (!pairing) return c.json({ ok: false, error: "A párosítókód lejárt, már felhasználták vagy érvénytelen." }, 401);
+
+    const deviceId = crypto.randomUUID();
+    const token = "ppd_" + randomSecret(32);
+    const tokenHash = await sha256Hex(token);
+    const usedAt = new Date().toISOString();
+    const results = await c.env.DB.batch([
+      c.env.DB.prepare(
+        "UPDATE sync_pairing_codes SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?"
+      ).bind(usedAt, pairing.id, usedAt),
+      c.env.DB.prepare(
+        "INSERT INTO sync_devices (id, user_id, device_name, token_hash) SELECT ?, 'owner', ?, ? WHERE EXISTS (SELECT 1 FROM sync_pairing_codes WHERE id = ? AND used_at = ?)"
+      ).bind(deviceId, deviceName, tokenHash, pairing.id, usedAt)
+    ]);
+    if ((results[0].meta.changes ?? 0) !== 1 || (results[1].meta.changes ?? 0) !== 1) {
+      return c.json({ ok: false, error: "A párosítókód már nem használható." }, 409);
+    }
+    return c.json({ ok: true, deviceId, deviceName, deviceToken: token });
+  } catch {
+    return c.json({ ok: false, error: "A párosítás nem sikerült. Ellenőrizd, hogy van-e már aktív eszköz." }, 409);
+  }
 });
 
 // Sync change feed. Events are invalidations; the client fetches a complete sidecar snapshot per photo.
